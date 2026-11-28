@@ -26,6 +26,26 @@ const LINE_Z = 2.2;
 
 let refs = null;
 
+// Fixed-width SVG card: cut a line that doesn't fit and keep the full text as a tooltip.
+const fitCache = new WeakMap();
+function fitText(node, maxW, text) {
+  if (fitCache.get(node) === text) return;
+  fitCache.set(node, text);
+  node.textContent = text;
+  if (node.getComputedTextLength() > maxW) {
+    let lo = 0, hi = text.length;
+    while (lo < hi) {  // longest prefix that fits with an ellipsis
+      const mid = Math.ceil((lo + hi) / 2);
+      node.textContent = `${text.slice(0, mid).trimEnd()}…`;
+      if (node.getComputedTextLength() <= maxW) lo = mid; else hi = mid - 1;
+    }
+    node.textContent = `${text.slice(0, lo).trimEnd()}…`;
+    const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
+    title.textContent = text;
+    node.append(title);
+  }
+}
+
 export function buildScene(svg, sites, stations, onSelect) {
   svg.replaceChildren();
   refs = { sites: {}, stations: {}, onSelect };
@@ -326,7 +346,7 @@ export function updateScene(snapshot, selected) {
     const s = sitesByCode[code];
     if (!s) continue;
     const queue = s.demand?.queue ?? 0;
-    r.label.sub.textContent = `${(s.power_w / 1000).toFixed(0)} of ${(s.cap_w / 1000).toFixed(0)}${NB}kW · ${s.free}/${s.connectors_total} free${queue ? ` · ${queue} waiting` : ""}${s.network.latency_ms ? ` · +${s.network.latency_ms}${NB}ms` : ""}`;
+    fitText(r.label.sub, r.label.w - 24, `${(s.power_w / 1000).toFixed(0)} of ${(s.cap_w / 1000).toFixed(0)}${NB}kW · ${s.free}/${s.connectors_total} free${queue ? ` · ${queue} waiting` : ""}${s.network.latency_ms ? ` · +${s.network.latency_ms}${NB}ms` : ""}`);
     const used = Math.min(1, s.cap_used ?? 0);
     r.label.bar.setAttribute("width", (r.label.barWidth * used).toFixed(1));
     r.label.bar.setAttribute("class", `barfg ${loadClass(s.cap_used)}`);
@@ -334,7 +354,8 @@ export function updateScene(snapshot, selected) {
     const d = s.demand || {};
     const tariff = s.economics?.tariff_eur_kwh;
     const priceEffect = d.price_factor != null && d.price_factor < 0.95 ? ` −${Math.round((1 - d.price_factor) * 100)}%${NB}price` : "";
-    r.label.demandLine.textContent = `${d.reason ?? "–"} · ${Math.round(d.arrivals_per_hour ?? 0)} cars/h${priceEffect}${tariff != null ? ` · €${tariff.toFixed(2)}` : ""}`;
+    // Price and arrivals first: they matter most and must never be the part that gets cut.
+    fitText(r.label.demandLine, r.label.w - 24, `${tariff != null ? `€${tariff.toFixed(2)} · ` : ""}${Math.round(d.arrivals_per_hour ?? 0)} cars/h${priceEffect} · ${d.reason ?? "–"}`);
     const appWait = d.expected_wait_s ? ` · app shows ~${Math.round(d.expected_wait_s / 60)}${NB}min` : "";
     r.queueText.textContent = queue ? `${queue} waiting${appWait} · ${d.reason ?? ""}` : "";
     const b = s.battery;
@@ -345,7 +366,7 @@ export function updateScene(snapshot, selected) {
       r.battery.light.setAttribute("class", `batt-light ${b.mode}`);
       r.battery.text.textContent = `${Math.round(b.soc * 100)}%`;
       const verb = b.mode === "charging" ? `charging ${Math.round(b.power_w / 1000)}${NB}kW` : b.mode === "discharging" ? `supplying ${Math.round(-b.power_w / 1000)}${NB}kW` : b.mode;
-      r.label.batteryLine.textContent = `🔋 ${Math.round(b.soc * 100)}% · ${verb} · ${b.reason}`;
+      fitText(r.label.batteryLine, r.label.w - 24, `🔋 ${Math.round(b.soc * 100)}% · ${verb} · ${b.reason}`);
     }
     r.queueCars.forEach((car, q) => car.g.classList.toggle("more", q === QUEUE_SLOTS - 1 && queue > QUEUE_SLOTS));
     const siteOpen = open.filter((i) => i.site === code).length;
