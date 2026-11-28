@@ -158,8 +158,9 @@ class Economics:
 
     def service(self, code: str, eur: float) -> None:
         if code in self.today:
-            self.today[code].service_eur += eur
-            self.today[code].visits += 1
+            led = self.today[code]
+            led.service_eur += eur
+            led.visits = led.visits + 1 if eur > 0 else max(0, led.visits - 1)  # negative = cancelled visit
 
     def lost(self, code: str, kwh: float, prices: Mapping | None, why: str = "") -> None:
         if code in self.today:

@@ -85,3 +85,11 @@ def test_lost_revenue_and_visits_are_split_by_cause():
     assert f["lost_interrupted_eur"] == pytest.approx(6.9) and f["lost_diverted_eur"] == pytest.approx(13.8)
     assert f["lost_eur"] == pytest.approx(20.7) and f["visits"] == 1 and f["margin_eur"] == -150
     assert f["lost_interrupted_n"] == 1 and f["lost_diverted_kwh"] == 20
+
+
+def test_cancelled_visit_is_refunded_and_uncounted():
+    econ = Economics([HUB])
+    econ.accrue([{"code": "A2-HUB", "power_w": 0}], None, 1, datetime(2026, 11, 24, 12, tzinfo=UTC))
+    econ.service("A2-HUB", 150)
+    econ.service("A2-HUB", -150)
+    assert econ.summary()["fleet"]["visits"] == 0 and econ.summary()["fleet"]["service_eur"] == 0

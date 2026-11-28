@@ -61,6 +61,16 @@ class FieldService:
             self.on_cost(site, VISIT_EUR)
         return job
 
+    def cancel(self, incident_id: str) -> Job | None:
+        """Call off a technician who hasn't arrived yet; the visit isn't charged."""
+        job = self.active_for(incident_id)
+        if job is None or job.status != "driving":
+            return None
+        job.status, job.finding, job.done_at = "done", "cancelled before arrival", self.clock()
+        if self.on_cost:
+            self.on_cost(job.site, -VISIT_EUR)
+        return job
+
     def active_for(self, incident_id: str) -> Job | None:
         return next((j for j in self.jobs.values() if j.incident_id == incident_id and j.status != "done"), None)
 

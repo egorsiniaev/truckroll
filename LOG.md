@@ -79,3 +79,11 @@ Server data, 26-28 Nov: margin -€1,186, -€2,386 and -€93 (so far). Most of
 depot sold at a fixed €0.32/kWh while grid power cost spot + €0.11, and the last 24 h averaged €265/MWh, so every
 depot kWh lost money (-€74 and -€94 a day on energy alone); the office broke even. Fix for the second part: depot and
 office contracts now follow cost (+€0.06 and +€0.10 per kWh). Lost revenue is not part of margin.
+
+## 2026-11-28: meter visit booked, then "readings agree" a minute later
+A calibration visit was booked at 22:29:48 and the incident closed at 22:30:17 as "readings agree again", with the
+technician still on the way and €150 spent. Cause: the meter check closed after 60 s of agreement whether or not a
+visit was booked, and the ratio (0.48 against a 0.5 limit) could slip back inside the band within a minute. Fix: with
+a visit booked, readings must agree for 10 min; then the technician is called off and the visit refunded if they
+haven't arrived, or finishes the check if they're on site. Wrong readings keep the incident and the billing hold
+until the technician fixes the meter. Same for impossible-reading incidents.

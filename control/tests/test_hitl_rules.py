@@ -203,3 +203,48 @@ async def test_confident_agent_suggestions_default_to_yes_unsure_ones_to_no():
                                        "all_clear": False, "next_step": "reset"}, "reset")
     defaults = {d.incident_id: d.default for d in book.pending.values()}
     assert list(defaults.values()) == ["approve", "reject"]
+
+
+async def _drift_then_honest(tech_on_site: bool):
+    """A fast meter gets a calibration visit booked; then a new session's meter reads right."""
+    from control.fieldservice import FieldService
+    from control.incident_rules import VISIT_CALM_S
+    m, t, book, _ = make(enabled=False)
+    costs = []
+    m.field = FieldService(m.clients, clock=lambda: t[0], on_cost=lambda site, eur: costs.append(eur))
+    step = 0
+    while "meter:S-1" not in m.open:
+        t[0] = step
+        await m.observe(snap(stations=[charging("S-1", 1.8 * 50_000 * step / 3600, 50_000)]))
+        step += 10
+    inc = m.open["meter:S-1"]
+    job = m.field.active_for(inc.id)
+    job.arrive_at = t[0] + 10_000  # still driving unless the test says otherwise
+    if tech_on_site:
+        job.status = "on_site"
+        job.done_at = t[0] + 10_000
+    start = t[0]
+    honest = []
+    for k in range(0, DRIFT_MIN_S + 60, 10):  # new session, honest meter: watched, agrees
+        t[0] = start + 10 + k
+        honest = charging("S-1", 50_000 * k / 3600, 50_000, tx=2)
+        await m.observe(snap(stations=[honest]))
+    assert "meter:S-1" in m.open  # one minute of agreement is not enough with a visit booked
+    for k in range(DRIFT_MIN_S + 60, DRIFT_MIN_S + VISIT_CALM_S + 120, 10):
+        t[0] = start + 10 + k
+        await m.observe(snap(stations=[charging("S-1", 50_000 * k / 3600, 50_000, tx=2)]))
+    return m, inc, costs
+
+
+async def test_visit_is_called_off_and_not_charged_when_readings_stay_right():
+    m, inc, costs = await _drift_then_honest(tech_on_site=False)
+    assert "meter:S-1" not in m.open
+    assert costs == [150.0, -150.0]
+    assert "visit cancelled" in [e["short"] for e in inc.timeline]
+
+
+async def test_technician_already_on_site_finishes_the_check():
+    m, inc, costs = await _drift_then_honest(tech_on_site=True)
+    assert "meter:S-1" in m.open and inc.status == "monitoring"
+    assert costs == [150.0]
+    assert "tech on site" in [e["short"] for e in inc.timeline]

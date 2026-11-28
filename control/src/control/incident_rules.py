@@ -10,6 +10,7 @@ AUTH_OK_S = 1.0
 REPLY_SLOW_S = 5.0
 REPLY_OK_S = 0.5
 RECOVER_AFTER_S = 60
+VISIT_CALM_S = 600  # with a technician booked, readings must agree this long before the visit is called off
 DRIFT_MIN_S = 300  # watch a session this long before judging its meter
 DRIFT_MIN_KWH = 3.0
 # Energy register vs integrated power. Honest simulated meters measured 0.76-1.31 over 5 min windows (median 1.01),
@@ -20,12 +21,34 @@ JUMP_HEADROOM, JUMP_SLACK_WH = 1.25, 100  # a reading may exceed rated power x t
 JUMP_REPEAT, JUMP_WINDOW_S, JUMP_QUIET_S = 3, 3600, 1800
 
 
-def _calm_for(inc, ok: bool, now: float) -> bool:
+def _calm_for(inc, ok: bool, now: float, need_s: float = RECOVER_AFTER_S) -> bool:
     if not ok:
         inc.memo.pop("calm_since", None)
         return False
     inc.memo.setdefault("calm_since", now)
-    return now - inc.memo["calm_since"] >= RECOVER_AFTER_S
+    return now - inc.memo["calm_since"] >= need_s
+
+
+def _visit_booked(inc) -> bool:
+    return bool(inc.memo.get("calibration") or inc.memo.get("truck_roll"))
+
+
+def _settle_visit(m, inc, why: str) -> bool:
+    """Readings look fine again. Returns True when the incident may close: no visit booked, or the technician was
+    called off before arriving. A technician already on site finishes the check and closes it."""
+    if not _visit_booked(inc):
+        return True
+    job = m.field.active_for(inc.id) if m.field is not None else None
+    if job is not None and job.status != "driving":
+        if not inc.memo.get("waiting_for_tech"):
+            inc.memo["waiting_for_tech"] = True
+            inc.status = "monitoring"
+            inc.add("update", f"{why} The technician is already on site and finishes the check.", short="tech on site")
+        return False
+    if job is not None and m.field.cancel(inc.id) is not None:
+        inc.add("response", f"{why} Technician called off before arriving; the visit is not charged.", "auto-rule",
+                short="visit cancelled")
+    return True
 
 
 async def auth_backend(m, snapshot: Mapping) -> None:
@@ -155,14 +178,20 @@ async def meter_drift(m, snapshot: Mapping, now: float) -> None:
                      "A steady disagreement points at the meter itself (about €150); the charger keeps working "
                      "meanwhile.", timeout_s=90)
     for key in [k for k in m.open if k.startswith("meter:")]:
-        sid = key.split(":", 1)[1]
+        sid, inc = key.split(":", 1)[1], m.open[key]
         watched = [w for w in m.meters.values() if w["station"] == sid and w.get("armed") and now - w["t0"] >= DRIFT_MIN_S]
-        if watched and sid not in drifting and _calm_for(m.open[key], True, now):
-            m.open[key].release_billing("Billing released: readings agree again, held sessions billed as metered.")
+        if sid in drifting:
+            _calm_for(inc, False, now)  # wrong again: the quiet period starts over
+            continue
+        need = VISIT_CALM_S if _visit_booked(inc) else RECOVER_AFTER_S
+        if watched and _calm_for(inc, True, now, need) and \
+                _settle_visit(m, inc, f"Readings agreed for {need // 60} min." if need >= 60 else "Readings agree."):
+            inc.release_billing("Billing released: readings agree again, held sessions billed as metered.")
             m._close(key, "Energy and power readings agree again.", short="meter ok")
     for key in [k for k in m.open if k.startswith("jump:")]:
         inc = m.open[key]
-        if now - inc.memo.setdefault("last_jump", now) >= JUMP_QUIET_S:
+        if now - inc.memo.setdefault("last_jump", now) >= JUMP_QUIET_S and \
+                _settle_visit(m, inc, f"No impossible readings for {JUMP_QUIET_S // 60} min."):
             inc.release_billing("Billing released: held sessions re-billed from their power readings, not the "
                                 "faulty register.")
             m._close(key, f"No impossible readings for {JUMP_QUIET_S // 60} min.", short="readings ok")
