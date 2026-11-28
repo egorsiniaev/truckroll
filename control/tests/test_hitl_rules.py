@@ -239,7 +239,7 @@ async def _drift_then_honest(tech_on_site: bool):
 async def test_visit_is_called_off_and_not_charged_when_readings_stay_right():
     m, inc, costs = await _drift_then_honest(tech_on_site=False)
     assert "meter:S-1" not in m.open
-    assert costs == [150.0, -150.0]
+    assert costs[0] == 150.0 and 150 * 0.2 <= 150 + costs[1] <= 150 * 0.3  # call-out fee only
     assert "visit cancelled" in [e["short"] for e in inc.timeline]
 
 

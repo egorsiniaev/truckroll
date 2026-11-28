@@ -92,3 +92,18 @@ async def test_fault_that_clears_before_the_technician_arrives_waits_for_the_vis
     texts = [e["text"] for e in inc.timeline]
     assert any("No fault on arrival" in x for x in texts)
     assert inc.timeline[-1]["short"] == "resolved" and inc.timeline[-1]["actor"] == "technician"
+
+
+def test_cancelled_visit_costs_20_to_30_percent_depending_on_the_drive():
+    from control.fieldservice import VISIT_EUR, FieldService
+    t = [0.0]
+    costs = []
+    fs = FieldService(None, clock=lambda: t[0], on_cost=lambda site, eur: costs.append(eur))
+    early = fs.dispatch("INC-1", "k1", "calibration", "S-1", "S")
+    early.arrive_at = 1000.0
+    assert fs.cancel("INC-1").fee_eur == VISIT_EUR * 0.2
+    late = fs.dispatch("INC-2", "k2", "calibration", "S-2", "S")
+    late.arrive_at = 1000.0
+    t[0] = 999.0
+    assert abs(fs.cancel("INC-2").fee_eur - VISIT_EUR * 0.3) < 0.1
+    assert costs[1] == -VISIT_EUR * 0.8

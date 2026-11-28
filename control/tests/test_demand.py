@@ -194,3 +194,12 @@ async def test_chargers_out_for_a_firmware_update_get_no_cars():
                        blocked=lambda: {"S-1"})
     await eng.tick(snap([("S-1", 1, "Available", None, 0), ("S-2", 1, "Available", None, 0)]), {"S": 1.0}, {"S": 1.0})
     assert [c[1] for c in eng.clients.simulator.calls] == ["S-2"]
+
+
+async def test_counters_start_over_at_local_midnight():
+    eng, t, _ = engine()
+    await eng.tick(snap([("S-1", 1, "Available", None, 0)]), {"S": 0.0}, {"S": 1.0})
+    eng.state["S"].completed = 7
+    eng.day = "2000-01-01"  # as if the last tick was on another day
+    await eng.tick(snap([("S-1", 1, "Available", None, 0)]), {"S": 0.0}, {"S": 1.0})
+    assert eng.state["S"].completed == 0

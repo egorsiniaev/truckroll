@@ -14,6 +14,8 @@ import time
 from collections import deque
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from control.clients import UpstreamError
 from control.persist import Clocks
@@ -29,6 +31,8 @@ ADOPTABLE = {"Charging", "SuspendedEV", "SuspendedEVSE", "Preparing", "Finishing
 MIN_POWER_FOR_ETA_W = 200
 MASS_INTERRUPT = 3  # this many sessions cut at once on a site = the chargers restarted: refill like a warm start
 WARM_START_HOURS = 0.5  # on start, seed each site with about half an hour of arrivals so the map isn't empty  # a requested session that never shows up on the CSMS goes back to the queue
+TZ = ZoneInfo("Europe/Amsterdam")
+DAILY = ("completed", "interrupted", "abandoned", "diverted", "wait_s_total", "served", "starts_ok", "starts_failed")
 DONE_SHARE = 0.9  # leaving with 90 % of what you wanted counts as a full session
 
 
@@ -121,6 +125,16 @@ class DemandEngine:
         self._last = self.clock()
         self._warm = False
         self._reseed: set[str] = set()  # sites emptied by a restart, refilled once their chargers are back
+        self.day = ""  # counters are per local day, like the money
+
+    def _roll_day(self) -> None:
+        day = datetime.now(TZ).strftime("%Y-%m-%d")
+        if day != self.day:
+            if self.day:
+                for st in self.state.values():
+                    for k in DAILY:
+                        setattr(st, k, 0)
+            self.day = day
 
     def status(self) -> dict:
         out = {}
@@ -143,7 +157,7 @@ class DemandEngine:
         def car(c: Car) -> dict:
             return {**c.__dict__, "arrived": clocks.to_wall(c.arrived)}
 
-        return {"next_id": next(self._ids), "sites": {code: {
+        return {"next_id": next(self._ids), "day": self.day or datetime.now(TZ).strftime("%Y-%m-%d"), "sites": {code: {
             "queue": [car(c) for c in st.queue],
             "sessions": [{"car": car(se.car), "station": se.station, "connector": se.connector,
                           "requested": clocks.to_wall(se.requested), "start_wh": se.start_wh, "tx": se.tx,
@@ -165,10 +179,12 @@ class DemandEngine:
                 st.sessions[(se["station"], se["connector"])] = Session(
                     car(se["car"]), se["station"], se["connector"], clocks.to_mono(se["requested"]), se["start_wh"], se["tx"],
                     delivered_wh=se.get("delivered_wh", 0.0))
-            for k, v in saved.get("counters", {}).items():
-                setattr(st, k, v)
+            if data.get("day") == datetime.now(TZ).strftime("%Y-%m-%d"):  # older days' counts don't carry over
+                for k, v in saved.get("counters", {}).items():
+                    setattr(st, k, v)
             self.state[code] = st
         self._ids = itertools.count(data.get("next_id", 1))
+        self.day = datetime.now(TZ).strftime("%Y-%m-%d")
         # The first tick tops each site up to a warm start, counting the restored queue and sessions.
 
     def session_info(self, stations: Mapping[str, Mapping]) -> dict[str, dict]:
@@ -200,6 +216,7 @@ class DemandEngine:
 
     async def tick(self, snapshot: Mapping, shares: Mapping[str, float], factors: Mapping[str, float]) -> list[str]:
         """shares: demand share of the hour per site; factors: tariff effect on arrivals. Returns feed texts."""
+        self._roll_day()
         now = self.clock()
         dt = max(0.0, min(30.0, now - self._last))
         self._last = now

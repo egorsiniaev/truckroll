@@ -18,6 +18,7 @@ log = logging.getLogger(__name__)
 DRIVE_S = (15 * 60, 30 * 60)
 WORK_S = (10 * 60, 20 * 60)
 VISIT_EUR = 150.0
+CANCEL_FEE = (0.20, 0.30)  # called off on the way: 20 % of a visit at the start of the drive, up to 30 % near arrival
 
 
 @dataclass
@@ -33,6 +34,7 @@ class Job:
     done_at: float
     status: str = "driving"  # driving -> on_site -> done
     finding: str = ""
+    fee_eur: float = 0.0  # call-out fee when cancelled before arrival
 
     def to_json(self, clocks: Clocks | None = None) -> dict:
         d = dict(self.__dict__)
@@ -62,13 +64,17 @@ class FieldService:
         return job
 
     def cancel(self, incident_id: str) -> Job | None:
-        """Call off a technician who hasn't arrived yet; the visit isn't charged."""
+        """Call off a technician who hasn't arrived yet. Only a call-out fee is charged, growing with the part of the
+        drive already done."""
         job = self.active_for(incident_id)
         if job is None or job.status != "driving":
             return None
-        job.status, job.finding, job.done_at = "done", "cancelled before arrival", self.clock()
+        now = self.clock()
+        driven = min(1.0, max(0.0, (now - job.dispatched_at) / max(1.0, job.arrive_at - job.dispatched_at)))
+        job.fee_eur = round(VISIT_EUR * (CANCEL_FEE[0] + (CANCEL_FEE[1] - CANCEL_FEE[0]) * driven), 2)
+        job.status, job.finding, job.done_at = "done", "cancelled before arrival", now
         if self.on_cost:
-            self.on_cost(job.site, -VISIT_EUR)
+            self.on_cost(job.site, job.fee_eur - VISIT_EUR)
         return job
 
     def active_for(self, incident_id: str) -> Job | None:

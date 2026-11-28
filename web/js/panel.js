@@ -97,9 +97,11 @@ function batterySection(b) {
   if (!b) return "";
   const cls = b.mode === "charging" ? "info" : b.mode === "discharging" ? "warn" : "muted";
   return `<h4>Battery</h4>
-    <div class="grid2">${stat(`${Math.round(b.soc * 100)}%`, `${b.soc_kwh} of ${b.capacity_kwh}${NB}kWh stored`)}
+    <div class="grid2">${stat(`${Math.round(b.soc * 100)}%`, `${Math.round(b.soc_kwh)} of&nbsp;${b.capacity_kwh}${NB}kWh stored`)}
     ${stat(`<i class="val ${cls}">${b.mode === "charging" ? "+" : ""}${(b.power_w / 1000).toFixed(0)}${NB}kW</i>`, `${esc(b.mode)}, max ${b.power_kw_max}${NB}kW`)}</div>
-    <p class="meta">${esc(b.reason)}. Charges from spare solar and&nbsp;from the&nbsp;grid in&nbsp;the&nbsp;day’s cheapest quarter (only within the&nbsp;grid cap); supplies the&nbsp;site when power is&nbsp;expensive or&nbsp;demand goes above the&nbsp;cap.</p>`;
+    <p class="site-why">Now: ${esc(b.reason)}.</p>
+    <details class="how"><summary>How the&nbsp;battery decides</summary>
+      <p>Charges from spare solar, and&nbsp;from the&nbsp;grid in&nbsp;the&nbsp;day’s cheapest quarter (only within the&nbsp;grid cap). Supplies the&nbsp;site when power is&nbsp;expensive or&nbsp;demand goes above the&nbsp;cap.</p></details>`;
 }
 
 export function renderSite(root, site, snapshot, ctx) {
@@ -109,20 +111,40 @@ export function renderSite(root, site, snapshot, ctx) {
   const ctl = site.controller;
   const dem = site.demand || {};
   const money = site.economics || {};
+  const battW = site.battery?.power_w ?? 0;
+  const parts = [`chargers ${kw(site.power_w)}`, battW > 0 ? `battery charging +${kw(battW)}` : battW < 0 ? `battery supplying −${kw(-battW)}` : "",
+    site.solar_w ? `solar −${kw(site.solar_w)}` : ""].filter(Boolean).join(" · ");
+  const tariffEffect = dem.price_factor && Math.abs(dem.price_factor - 1) >= 0.01
+    ? `${dem.price_factor > 1 ? "+" : "−"}${Math.round(Math.abs(dem.price_factor - 1) * 100)}% from the&nbsp;tariff` : "";
+  const small = (v, label, cls = "") => `<div class="mini-stat ${cls}"><b>${v}</b><span>${label}</span></div>`;
   root.innerHTML = `
     <h3>${esc(site.code)}</h3>
     <p class="meta">${esc(site.kind)} · ${site.stations} stations · ${site.stations * site.connectors} connectors</p>
-    <div class="grid2">
-      ${stat(kw(site.power_w), `of ${kw(site.cap_w)} grid cap (${Math.round(used * 100)}%)`)}
-      ${stat(`${site.free}/${site.connectors_total}`, "connectors free now")}
-      ${stat(`${dem.queue ?? 0}`, dem.queue ? `waiting, longest ${mins(dem.longest_wait_s)}` : "cars waiting")}
-      ${stat(upct(site.uptime_today), `uptime since ${snapshot.kpis.uptime_since || "–"} (time-weighted)`)}
+    <div class="cap-box">
+      <div class="cap-head"><b>${kw(site.grid_w ?? site.power_w)}</b><span>of&nbsp;${kw(site.cap_w)} grid cap · ${Math.round(used * 100)}%</span></div>
+      <div class="bar"><i class="${loadClass(site.cap_used)}" style="width:${Math.min(100, used * 100).toFixed(1)}%"></i></div>
+      <p>${parts}</p>
+      ${ctl?.active ? `<p class="warn">Site controller active: chargers share the&nbsp;cap at&nbsp;${kw(ctl.share_w)} each, so sessions take longer.</p>` : ""}
     </div>
-    <div class="bar"><i class="${loadClass(site.cap_used)}" style="width:${Math.min(100, used * 100).toFixed(1)}%"></i></div>
-    ${ctl?.active ? `<p class="meta">Site controller active: chargers share the cap at ${kw(ctl.share_w)} each, so sessions take longer.</p>` : ""}
+    <div class="grid3">
+      ${small(`${site.free}/${site.connectors_total}`, "connectors free")}
+      ${small(`${dem.queue ?? 0}`, dem.queue ? `waiting, longest ${mins(dem.longest_wait_s)}` : "cars waiting")}
+      ${small(upct(site.uptime_today), `uptime since ${snapshot.kpis.uptime_since || "–"}`)}
+    </div>
     <h4>Demand</h4>
-    <p class="meta">${esc(dem.reason ?? "")}: ${dem.arrivals_per_hour ?? 0} cars/hour coming${dem.price_factor && dem.price_factor !== 1 ? ` (${dem.price_factor > 1 ? "+" : "−"}${Math.round(Math.abs(dem.price_factor - 1) * 100)}% because of the tariff)` : ""}.
-      The app shows a&nbsp;wait of&nbsp;${mins(dem.expected_wait_s ?? 0)}. Today: ${dem.completed ?? 0} done, ${dem.diverted ?? 0} saw the wait and&nbsp;went elsewhere, ${dem.abandoned ?? 0} gave up in&nbsp;the&nbsp;queue, ${dem.interrupted ?? 0} interrupted${dem.avg_wait_s ? `; average wait ${mins(dem.avg_wait_s)}` : ""}.</p>
+    <p class="site-why">${esc(dem.reason ?? "–")}</p>
+    <div class="grid3">
+      ${small(`${dem.arrivals_per_hour ?? 0}`, `cars per&nbsp;hour${tariffEffect ? ` (${tariffEffect})` : ""}`)}
+      ${small(mins(dem.expected_wait_s ?? 0), "wait shown in&nbsp;the&nbsp;app")}
+      ${small(dem.avg_wait_s ? mins(dem.avg_wait_s) : "–", "average wait today")}
+    </div>
+    <p class="sub-h">Drivers today</p>
+    <div class="grid4">
+      ${small(dem.completed ?? 0, "charged", "ok")}
+      ${small(dem.interrupted ?? 0, "cut off", dem.interrupted ? "bad" : "")}
+      ${small(dem.abandoned ?? 0, "gave up waiting", dem.abandoned ? "warn" : "")}
+      ${small(dem.diverted ?? 0, "went elsewhere", dem.diverted ? "warn" : "")}
+    </div>
     ${batterySection(site.battery)}
     <h4>Money today</h4>
     <table class="money">
@@ -130,9 +152,12 @@ export function renderSite(root, site, snapshot, ctx) {
       <tr><td>Energy cost now (spot + fees)</td><td>€${(money.buy_eur_kwh ?? 0).toFixed(2)}/kWh</td></tr>
       <tr><td>Sold ${(money.energy_kwh ?? 0).toFixed(0)}${NB}kWh (${(money.solar_kwh ?? 0).toFixed(0)} from solar)</td><td>${eur(money.revenue_eur)}</td></tr>
       <tr><td>Bought ${(money.grid_kwh ?? 0).toFixed(0)}${NB}kWh from the grid</td><td>${eur(-(money.cost_eur ?? 0))}</td></tr>
-      ${money.service_eur ? `<tr><td>Technician visits (${visitCount(money)} × €150)</td><td>${eur(-money.service_eur)}</td></tr>` : ""}
+      ${money.service_eur ? `<tr><td>${visitLabel(money)}</td><td>${eur(-money.service_eur)}</td></tr>` : ""}
       <tr class="total"><td>Margin</td><td class="${(money.margin_eur ?? 0) < 0 ? "neg" : "pos"}">${eur(money.margin_eur)}</td></tr>
-      <tr><td class="muted">Sales lost (not in&nbsp;margin): cut off ${eur(money.lost_interrupted_eur)}, gave up ${eur(money.lost_abandoned_eur)}, went elsewhere ${eur(money.lost_diverted_eur)}</td><td class="muted">${eur(money.lost_eur)}</td></tr>
+      <tr class="lost"><td>Sales lost, not in&nbsp;the&nbsp;margin</td><td>${eur(money.lost_eur)}</td></tr>
+      <tr class="lost lost-part"><td>cut off mid-session</td><td>${eur(money.lost_interrupted_eur)}</td></tr>
+      <tr class="lost lost-part"><td>gave up waiting</td><td>${eur(money.lost_abandoned_eur)}</td></tr>
+      <tr class="lost lost-part"><td>went elsewhere</td><td>${eur(money.lost_diverted_eur)}</td></tr>
     </table>
     <h4>Real-world rules here</h4>
     ${rulesList(site.rules)}
@@ -258,6 +283,13 @@ function agentRow(a) {
     <button class="switch ${a.enabled ? "on" : ""}" data-act="agent" aria-label="AI triage agent"></button></div>`;
 }
 
+// "Technician visits (2 × €150) + call-out fees" when cancelled visits left a fee.
+function visitLabel(e) {
+  const n = visitCount(e);
+  const fees = (e?.service_eur ?? 0) - n * 150;
+  return `Technician visits (${n} × €150${fees > 0.5 ? ` + €${Math.round(fees)} call-out fees` : ""})`;
+}
+
 // Visits before counting started only have a cost: derive the count from it.
 const visitCount = (e) => Math.max(e?.visits ?? 0, Math.round((e?.service_eur ?? 0) / 150));
 
@@ -279,7 +311,7 @@ function marginBreakdown(f, sites) {
     <table class="money">
       <tr><td>Charging sales (${(f.energy_kwh ?? 0).toFixed(0)}${NB}kWh)</td><td>${eur(f.revenue_eur)}</td></tr>
       <tr><td>Grid energy (${(f.grid_kwh ?? 0).toFixed(0)}${NB}kWh, spot + fees)</td><td>${eur(-(f.cost_eur ?? 0))}</td></tr>
-      <tr><td>Technician visits (${visitCount(f)} × €150)</td><td>${eur(-(f.service_eur ?? 0))}</td></tr>
+      <tr><td>${visitLabel(f)}</td><td>${eur(-(f.service_eur ?? 0))}</td></tr>
       <tr class="total"><td>Margin</td><td class="${(f.margin_eur ?? 0) < 0 ? "neg" : "pos"}">${eur(f.margin_eur)}</td></tr>
       <tr><td colspan="2" style="text-align:left"><b>Not in&nbsp;the&nbsp;margin: ${eur(f.lost_eur)} of&nbsp;sales lost</b></td></tr>
       ${lostRow(`Cut off mid-session by&nbsp;a&nbsp;fault, reset or&nbsp;outage${cars(f, "interrupted", "short")}`, f.lost_interrupted_eur)}

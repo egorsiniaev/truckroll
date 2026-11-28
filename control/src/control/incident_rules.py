@@ -45,9 +45,9 @@ def _settle_visit(m, inc, why: str) -> bool:
             inc.status = "monitoring"
             inc.add("update", f"{why} The technician is already on site and finishes the check.", short="tech on site")
         return False
-    if job is not None and m.field.cancel(inc.id) is not None:
-        inc.add("response", f"{why} Technician called off before arriving; the visit is not charged.", "auto-rule",
-                short="visit cancelled")
+    if job is not None and (done := m.field.cancel(inc.id)) is not None:
+        inc.add("response", f"{why} Technician called off before arriving; only the call-out fee is charged "
+                            f"(€{done.fee_eur:.0f} instead of €150).", "auto-rule", short="visit cancelled")
     return True
 
 
