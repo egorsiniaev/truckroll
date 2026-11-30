@@ -367,7 +367,8 @@ export function renderControls(root, snapshot, meta) {
     ${fleetMoney(snapshot)}
     <h4>Power price (ENTSO-E, NL day-ahead)</h4>
     ${prices.available ? `<div class="row"><div class="what"><b>€${prices.now_eur_mwh.toFixed(0)}/MWh now${prices.expensive ? " · expensive" : ""}</b>
-      <span>today €${prices.min_eur_mwh.toFixed(0)} to €${prices.max_eur_mwh.toFixed(0)}, red band = top 20%</span></div></div>${sparkline(prices)}`
+      <span>today €${prices.min_eur_mwh.toFixed(0)} to €${prices.max_eur_mwh.toFixed(0)}, red band = top 20%</span></div></div>${sparkline(prices)}
+      ${prices.refresh_error ? `<p class="meta warn">Last refresh from ENTSO-E failed (${esc(prices.refresh_error)}); showing the day-ahead prices fetched earlier.</p>` : ""}`
       : `<p class="hint">No price data${snapshot.upstream_errors?.prices ? `: ${esc(snapshot.upstream_errors.prices)}` : ""}.</p>`}
     <h4>Scenarios</h4>
     ${run ? `<div class="running"><b>${esc(run.icon ?? "")} ${esc(run.title)}</b> <span class="muted">${Math.round(run.elapsed_s)}/${run.duration_s}${NB}s</span>

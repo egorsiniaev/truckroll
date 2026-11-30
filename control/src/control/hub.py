@@ -322,8 +322,8 @@ class Hub:
                 errors["csms-stats"] = str(exc)
         if self.weather_error:
             errors["weather"] = self.weather_error
-        if self.prices_error:
-            errors["prices"] = self.prices_error
+        if self.prices_error and not self.prices.get("available"):
+            errors["prices"] = self.prices_error  # a failed refresh while cached prices still cover now isn't degraded
 
         snap = build_snapshot(self.sites, stations, proxies, self.weather, errors, _now_iso())
         snap["backend"] = backend  # before the incident engine runs: its backend rules read it
@@ -399,7 +399,7 @@ class Hub:
             "world": self.world.status(),
             "scenario": self.runner.status(),
             "autopilot": self.autopilot.status(),
-            "prices": self.prices,
+            "prices": {**self.prices, "refresh_error": self.prices_error} if self.prices_error else self.prices,
             "daylight": daylight(datetime.now(UTC), sun.get("sunrise"), sun.get("sunset")),
             "grafana_url": self.grafana_url,
             "economics": money,

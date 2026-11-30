@@ -286,3 +286,15 @@ async def test_filing_api_lists_packs_and_tracks_stages(ctx):
     assert (await client.post(f"/api/filings/{pack_id}/early_warning/approve", json={})).status_code == 200
     assert (await client.post(f"/api/filings/{pack_id}/early_warning/sent", json={"reference": "X1"})).status_code == 200
     assert (await client.get("/api/filings/nis2-nope")).status_code == 404
+
+
+async def test_failed_price_refresh_with_cached_prices_is_not_degraded(ctx):
+    _, _, hub = ctx
+    hub.prices = {"available": True, "now_eur_mwh": 190.0, "avg_eur_mwh": 180.0, "expensive": False, "rank": 0.5}
+    hub.prices_error = "HTTP 599"
+    await hub.poll_once()
+    assert "prices" not in hub.snapshot["upstream_errors"]
+    assert hub.snapshot["prices"]["refresh_error"] == "HTTP 599"
+    hub.prices = {"available": False}
+    await hub.poll_once()
+    assert hub.snapshot["upstream_errors"]["prices"] == "HTTP 599"
