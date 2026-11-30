@@ -281,6 +281,8 @@ function wireDecisionButtons(root) {
   });
 }
 
+const MAX_FILING_REMINDERS = 2; // the rest are one click away on the reports page
+
 function renderQuestions() {
   if (userBusy(feedBox)) return;
   const pending = snapshot.decisions?.pending ?? [];
@@ -290,7 +292,9 @@ function renderQuestions() {
     <b>${esc(f.regime)} ${esc(f.stage.replace(/ \(.*\)/, "").toLowerCase())} ${f.left_h < 0 ? `overdue by${NB}${Math.round(-f.left_h)}${NB}h` : `due in${NB}${f.left_h < 1 ? "<1" : Math.round(f.left_h)}${NB}h`}</b>
     <span>${esc(f.title)}: prepare and&nbsp;file it →</span></a></li>`;
   list.innerHTML = (pending.length || due.length ? `<li class="q-head">Waiting for you</li>` : "")
-    + due.map(filing).join("") + pending.map((d) => `<li class="question">${questionHtml(d)}</li>`).join("");
+    + due.slice(0, MAX_FILING_REMINDERS).map(filing).join("")
+    + (due.length > MAX_FILING_REMINDERS ? `<li class="question filing more"><a href="/reports.html">+${due.length - MAX_FILING_REMINDERS} more filings due →</a></li>` : "")
+    + pending.map((d) => `<li class="question">${questionHtml(d)}</li>`).join("");
   wireDecisionButtons(list);
 }
 

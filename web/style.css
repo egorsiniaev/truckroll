@@ -643,3 +643,4 @@ details.how summary { cursor: pointer; }
 details.how p { margin: 4px 0 0; }
 table.money tr.lost td { color: var(--muted); }
 table.money tr.lost-part td:first-child { padding-left: 14px; font-size: 12px; }
+.question.filing.more a { font-size: 12px; color: #b91c1c; font-weight: 600; }
