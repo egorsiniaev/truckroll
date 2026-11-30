@@ -45,7 +45,7 @@ N=$(( $(git tag -l "v$DAY.*" | wc -l) + 1 ))
 TAG="v$DAY.$N"
 PREV=$(git describe --tags --abbrev=0 --match 'v*' "$SHA" 2>/dev/null || true)
 RANGE=${PREV:+$PREV..}$SHA
-NOTES=$(git log --pretty='- %s' "$RANGE" | head -40)
+NOTES=$(git log -n 40 --pretty='- %s' "$RANGE")  # not `| head`: with pipefail its early exit aborts the script
 COUNT=$(git rev-list --count "$RANGE")
 [ "$COUNT" -le 40 ] || NOTES="$NOTES"$'\n'"- and $((COUNT - 40)) earlier commits"
 git tag -a "$TAG" -m "Release $TAG" "$SHA"
