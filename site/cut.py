@@ -1,0 +1,91 @@
+"""Cut the four day-part clips into one short video for a post. Run: python -I site/cut.py [--dir DIR]
+
+Takes the newest clip per phase from site/clip.py, keeps the best seconds of each, adds a caption per part, a title
+card and an end card, and joins them with short cross-fades. Output: truckroll-day-<date>.mp4 (1920x1080, H.264).
+"""
+
+import argparse
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+FONT = "/System/Library/Fonts/HelveticaNeue.ttc"
+FADE = 0.5
+CARD_S = 3.0
+# (start s, end s) kept from each clip, and the caption shown over it.
+PLAN = {
+    "morning": ([(4, 17)], "Morning · 50 chargers on real OCPP, real Dutch power prices"),
+    "day": ([(1, 14)], "Day · faults injected every few minutes, the incident engine responds"),
+    "evening": ([(3, 16)], "Evening rush · queues, grid caps and the price peak"),
+    "night": ([(3, 9), (24, 33)], "Night · fleet charging, then the NIS2 and CRA filings"),
+}
+TITLE = ("Truckroll", "An EV charging network that breaks on purpose")
+END = ("truckroll.siniaev.dev", "Live, open, and every bad number stays in")
+
+
+def newest(folder: Path, phase: str) -> Path | None:
+    clips = sorted(folder.glob(f"{phase}-*.webm"))
+    return clips[-1] if clips else None
+
+
+def text_file(tmp: Path, name: str, text: str) -> str:
+    p = tmp / f"{name}.txt"
+    p.write_text(text)
+    return str(p).replace(":", "\\:")
+
+
+def card(tmp: Path, name: str, big: str, small: str) -> str:
+    return (f"color=c=0x111827:s=1920x1080:r=30:d={CARD_S},"
+            f"drawtext=fontfile={FONT}:textfile={text_file(tmp, name + '1', big)}:fontcolor=white:fontsize=96:"
+            f"x=(w-text_w)/2:y=(h-text_h)/2-50,"
+            f"drawtext=fontfile={FONT}:textfile={text_file(tmp, name + '2', small)}:fontcolor=0xd1d5db:fontsize=40:"
+            f"x=(w-text_w)/2:y=(h-text_h)/2+60,format=yuv420p")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--dir", type=Path, default=Path.home() / "Movies" / "truckroll-clips")
+    args = ap.parse_args()
+    found = {ph: newest(args.dir, ph) for ph in PLAN}
+    missing = [ph for ph, f in found.items() if f is None]
+    if missing:
+        sys.exit(f"missing clips: {', '.join(missing)}")
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t)
+        inputs, chains, lengths = [], [], []
+        chains.append(f"{card(tmp, 'title', *TITLE)}[v0]")
+        lengths.append(CARD_S)
+        n = 1
+        for phase, (spans, caption) in PLAN.items():
+            cap = text_file(tmp, phase, caption)
+            for a, b in spans:
+                inputs += ["-ss", str(a), "-t", str(b - a), "-i", str(found[phase])]
+                idx = len(inputs) // 6 - 1
+                chains.append(
+                    f"[{idx}:v]fps=30,scale=1920:1080,setpts=PTS-STARTPTS,"
+                    f"drawbox=x=0:y=ih-110:w=iw:h=110:color=black@0.55:t=fill,"
+                    f"drawtext=fontfile={FONT}:textfile={cap}:fontcolor=white:fontsize=44:x=60:y=h-78,"
+                    f"format=yuv420p[v{n}]")
+                lengths.append(b - a)
+                n += 1
+        chains.append(f"{card(tmp, 'end', *END)}[v{n}]")
+        lengths.append(CARD_S)
+        # Cross-fade everything in order; each fade starts FADE before the running end.
+        prev, total = "v0", lengths[0]
+        for i in range(1, n + 1):
+            total -= FADE
+            chains.append(f"[{prev}][v{i}]xfade=transition=fade:duration={FADE}:offset={total:.2f}[x{i}]")
+            total += lengths[i]
+            prev = f"x{i}"
+        day = found["morning"].stem.split("-")[1]
+        out = args.dir / f"truckroll-day-{day}.mp4"
+        cmd = ["ffmpeg", "-y", "-loglevel", "error", "-stats", *inputs, "-filter_complex", ";".join(chains),
+               "-map", f"[{prev}]", "-c:v", "libx264", "-crf", "18", "-preset", "slow", "-pix_fmt", "yuv420p",
+               "-movflags", "+faststart", str(out)]
+        subprocess.run(cmd, check=True)
+    print(f"{out}: {total:.0f} s")
+
+
+if __name__ == "__main__":
+    main()

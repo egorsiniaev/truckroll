@@ -1,0 +1,211 @@
+"""Record a 60 s screen video of the live site with a visible cursor clicking through it. Look-only: never answers
+questions or changes settings. Run: python -I site/clip.py <morning|day|evening|night> [--at HH:MM] [--out DIR]
+
+--at waits until that local (Amsterdam) time first, so clips for later in the day can be queued now.
+Videos are .webm files in --out (default ~/Movies/truckroll-clips), named by phase.
+"""
+
+import argparse
+import time
+from datetime import datetime, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from playwright.sync_api import sync_playwright
+
+URL = "https://truckroll.siniaev.dev"
+TZ = ZoneInfo("Europe/Amsterdam")
+W, H = 1920, 1080
+CLIP_S = 60
+QUIET_VISIT = "localStorage.setItem('lastVisit', new Date().toISOString())"
+# A visible cursor and a ring on every click; headless recordings have neither.
+CURSOR = """
+addEventListener('DOMContentLoaded', () => {
+  const c = document.createElement('div');
+  c.style.cssText = 'position:fixed;z-index:99999;width:22px;height:22px;margin:-3px 0 0 -3px;pointer-events:none;'
+    + 'background:url("data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22>'
+    + '<path d=%22M3 2l7 18 2.5-7.5L20 10z%22 fill=%22black%22 stroke=%22white%22 stroke-width=%221.5%22/></svg>") no-repeat;'
+    + 'left:-50px;top:-50px;transition:left .05s linear, top .05s linear';
+  document.body.appendChild(c);
+  addEventListener('mousemove', (e) => { c.style.left = e.clientX + 'px'; c.style.top = e.clientY + 'px'; }, true);
+  addEventListener('mousedown', (e) => {
+    const r = document.createElement('div');
+    r.style.cssText = `position:fixed;z-index:99998;left:${e.clientX - 18}px;top:${e.clientY - 18}px;width:36px;height:36px;`
+      + 'border-radius:50%;border:3px solid #f59e0b;pointer-events:none;transition:transform .5s ease-out, opacity .5s';
+    document.body.appendChild(r);
+    requestAnimationFrame(() => { r.style.transform = 'scale(1.8)'; r.style.opacity = '0'; });
+    setTimeout(() => r.remove(), 600);
+  }, true);
+});
+"""
+
+
+class Director:
+    def __init__(self, pg):
+        self.pg = pg
+        self.x, self.y = W / 2, H / 2
+
+    def move(self, x, y, s=0.8):
+        steps = max(8, int(s * 40))
+        for i in range(1, steps + 1):  # ease in-out, like a hand
+            t = i / steps
+            k = t * t * (3 - 2 * t)
+            self.pg.mouse.move(self.x + (x - self.x) * k, self.y + (y - self.y) * k)
+            self.pg.wait_for_timeout(s * 1000 / steps)
+        self.x, self.y = x, y
+
+    def to(self, selector, nth=0, dx=0.5, dy=0.5):
+        box = self.pg.locator(selector).nth(nth).bounding_box()
+        if not box:
+            return None
+        self.move(box["x"] + box["width"] * dx, box["y"] + box["height"] * dy)
+        return box
+
+    def click(self, selector, nth=0, dx=0.5, dy=0.5, wait=1.5):
+        if self.to(selector, nth, dx, dy) is None:
+            return False
+        self.pg.wait_for_timeout(250)
+        self.pg.mouse.down()
+        self.pg.mouse.up()
+        self.pg.wait_for_timeout(wait * 1000)
+        return True
+
+    def hold(self, s):
+        self.pg.wait_for_timeout(s * 1000)
+
+    def scroll_panel(self, px, s=1.5):
+        box = self.pg.locator("#panel").bounding_box()
+        self.move(box["x"] + box["width"] / 2, box["y"] + box["height"] * 0.6, 0.5)
+        for _ in range(10):
+            self.pg.mouse.wheel(0, px / 10)
+            self.pg.wait_for_timeout(s * 100)
+
+    def home(self):
+        self.click("#zoom-home", wait=1)
+
+
+def station_of_state(pg, state):
+    """Index of a charger on the map in that state, else the first one."""
+    n = pg.evaluate(f"""[...document.querySelectorAll('#scene .station')].findIndex(e => e.classList.contains('{state}'))""")
+    return max(0, n)
+
+
+def zoom_on(d: Director, selector, nth=0, ticks=4):
+    """Wheel-zoom toward a spot on the map, the way a person would."""
+    if d.to(selector, nth) is None:
+        return
+    for _ in range(ticks):
+        d.pg.mouse.wheel(0, -120)
+        d.pg.wait_for_timeout(350)
+
+
+def drift(d: Director, s=3):
+    """Slow look around the map while nothing is clicked."""
+    d.move(W * 0.32, H * 0.5, s / 3); d.move(W * 0.55, H * 0.42, s / 3); d.move(W * 0.45, H * 0.65, s / 3)
+
+
+def morning(d: Director):
+    drift(d, 4)
+    d.click("g.label-card", 0, wait=3)  # AMS-DEPOT: grid cap, drivers today, battery
+    d.scroll_panel(450, 2); d.hold(3)
+    zoom_on(d, "g.label-card", 0); d.hold(2)
+    d.click("#scene .station", station_of_state(d.pg, "charging"), wait=4)  # one charger: connectors, ETA, firmware
+    d.home()
+    d.click('[data-kpi="margin"]', wait=4)  # why the margin is what it is
+    d.scroll_panel(700, 3); d.hold(3)
+    d.click('[data-kpi="availability"]', wait=4)
+    d.click("g.label-card", 3, wait=4)  # EHV-OFFICE: staff arriving
+
+
+def day(d: Director):
+    d.hold(1)
+    d.click("#feed-toggle", wait=2)  # open the incident list
+    if d.click(".inc-row .line", 0, wait=6):  # one incident's timeline: detect, respond, agent, recover
+        d.click(".inc-row .line", 0, wait=1)
+    d.click("#feed-toggle", wait=1.5)
+    d.click("g.label-card", 1, wait=4)  # UTR-RETAIL: shopping hours
+    zoom_on(d, "g.label-card", 1); d.hold(2); d.home()
+    d.click('button[data-tab="controls"]', wait=2)  # control panel: scenarios, firmware rollout
+    d.scroll_panel(1500, 4); d.hold(5)
+    d.click('button[data-tab="details"]', wait=1)
+    d.click('[data-kpi="incidents"]', wait=4)
+
+
+def evening(d: Director):
+    drift(d, 3)
+    d.click("g.label-card", 2, wait=4)  # A2-HUB: evening rush on the highway
+    zoom_on(d, "g.label-card", 2, 5); d.hold(3); d.home()
+    d.click('[data-kpi="queue"]', wait=4)
+    d.click('[data-kpi="power"]', wait=4)
+    d.click('[data-kpi="price"]', wait=5)  # evening price peak
+    d.click('[data-kpi="margin"]', wait=4)
+    d.click("g.label-card", 0, wait=4)  # depot: vans returning
+
+
+def night(d: Director):
+    drift(d, 3)
+    d.click("g.label-card", 0, wait=4)  # AMS-DEPOT: overnight fleet charging, battery
+    zoom_on(d, "g.label-card", 0); d.hold(3); d.home()
+    d.click('[data-kpi="incidents"]', wait=3)
+    d.click("text=Reports", wait=3)  # reports: filings, daily NIS2/CRA report
+    if d.click("#filing-list [data-pack]", 0, wait=3):
+        d.move(1100, 700, 1.0)
+        for _ in range(14):
+            d.pg.mouse.wheel(0, 120); d.pg.wait_for_timeout(300)
+    d.click("#daily-list [data-day]", 0, wait=4)
+    d.move(1100, 700, 0.8)
+    for _ in range(12):
+        d.pg.mouse.wheel(0, 150); d.pg.wait_for_timeout(350)
+
+
+STORIES = {"morning": morning, "day": day, "evening": evening, "night": night}
+
+
+def wait_until(hhmm: str) -> None:
+    now = datetime.now(TZ)
+    h, m = (int(x) for x in hhmm.split(":"))
+    at = now.replace(hour=h, minute=m, second=0, microsecond=0)
+    if at < now:
+        at += timedelta(days=1)
+    print(f"waiting until {at:%a %H:%M}", flush=True)
+    while datetime.now(TZ) < at:
+        time.sleep(20)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("phase", choices=list(STORIES))
+    ap.add_argument("--at", help="local time HH:MM to start")
+    ap.add_argument("--out", type=Path, default=Path.home() / "Movies" / "truckroll-clips")
+    args = ap.parse_args()
+    if args.at:
+        wait_until(args.at)
+    args.out.mkdir(parents=True, exist_ok=True)
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        ctx = browser.new_context(viewport={"width": W, "height": H}, record_video_dir=str(args.out / "raw"),
+                                  record_video_size={"width": W, "height": H})
+        ctx.add_init_script(QUIET_VISIT)
+        ctx.add_init_script(CURSOR)
+        pg = ctx.new_page()
+        pg.goto(URL, timeout=60000)
+        pg.wait_for_function("document.querySelectorAll('#scene .station').length > 0", timeout=60000)
+        if pg.get_attribute("#feed-toggle", "aria-expanded") == "true":
+            pg.click("#feed-toggle")  # start with the map clear; the day story opens the list itself
+        pg.wait_for_timeout(1500)
+        start = time.time()
+        try:
+            STORIES[args.phase](Director(pg))
+        finally:
+            pg.wait_for_timeout(max(0, CLIP_S - (time.time() - start)) * 1000)
+            video = pg.video
+            ctx.close()
+            stamp = datetime.now(TZ).strftime("%Y%m%d-%H%M")
+            dest = args.out / f"{args.phase}-{stamp}.webm"
+            video.save_as(dest)
+            print(dest, flush=True)
+        browser.close()
+
+
+if __name__ == "__main__":
+    main()
