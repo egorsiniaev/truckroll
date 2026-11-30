@@ -8,3 +8,10 @@
 
 This is the only copy of the page. Fixes go here; the siniaev.dev site publishes it from a given commit and adds
 its own navigation and metadata.
+
+## Time-lapse
+
+`caffeinate -ims python -I site/timelapse.py --hours 96` saves a frame of the live map every 30 s to
+`~/Movies/truckroll-timelapse/frames` (about 250 KB each, ~3 GB for 4 days). Stop with Ctrl-C or
+`touch ~/Movies/truckroll-timelapse/STOP`. Render with `python -I site/timelapse_render.py --crop full|map|map-header|incidents`
+(`--from/--to YYYYMMDDTHHMM` UTC for one period, `--fps` for speed).
