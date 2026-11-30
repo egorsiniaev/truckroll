@@ -1,5 +1,5 @@
 """Record a 60 s screen video of the live site with a visible cursor clicking through it. Look-only: never answers
-questions or changes settings. Run: python -I site/clip.py <morning|day|evening|night> [--at HH:MM] [--out DIR]
+questions or changes settings. Run: python -I site/clip.py <morning|day|evening|night|reports> [--at HH:MM] [--out DIR]
 
 --at waits until that local (Amsterdam) time first, so clips for later in the day can be queued now.
 Videos are .webm files in --out (default ~/Movies/truckroll-clips), named by phase.
@@ -143,22 +143,44 @@ def evening(d: Director):
 
 
 def night(d: Director):
-    drift(d, 3)
+    drift(d, 4)
     d.click("g.label-card", 0, wait=4)  # AMS-DEPOT: overnight fleet charging, battery
-    zoom_on(d, "g.label-card", 0); d.hold(3); d.home()
-    d.click('[data-kpi="incidents"]', wait=3)
-    d.click("text=Reports", wait=3)  # reports: filings, daily NIS2/CRA report
-    if d.click("#filing-list [data-pack]", 0, wait=3):
-        d.move(1100, 700, 1.0)
-        for _ in range(14):
-            d.pg.mouse.wheel(0, 120); d.pg.wait_for_timeout(300)
-    d.click("#daily-list [data-day]", 0, wait=4)
-    d.move(1100, 700, 0.8)
-    for _ in range(12):
-        d.pg.mouse.wheel(0, 150); d.pg.wait_for_timeout(350)
+    zoom_on(d, "g.label-card", 0); d.hold(4); d.home()
+    d.click('[data-kpi="price"]', wait=4)  # cheap night power
+    d.click("g.label-card", 2, wait=4)  # A2-HUB: night traffic
+    zoom_on(d, "g.label-card", 2); d.hold(3); d.home()
+    d.click('[data-kpi="incidents"]', wait=4)
+    d.click('[data-kpi="margin"]', wait=4)
 
 
-STORIES = {"morning": morning, "day": day, "evening": evening, "night": night}
+def scroll_detail(d: Director, ticks, px=120, pause=300):
+    d.move(1100, 650, 0.8)
+    for _ in range(ticks):
+        d.pg.mouse.wheel(0, px)
+        d.pg.wait_for_timeout(pause)
+
+
+def reports(d: Director):
+    """Incident report with its AI post-mortem, then the NIS2 and CRA filing packs, then the daily report."""
+    d.hold(3)  # the incident: response times, NIS2 reportable, deadlines
+    d.to("#draft"); d.hold(2)
+    scroll_detail(d, 14, pause=450)  # post-mortem, then the timeline
+    d.pg.evaluate("document.querySelector('.reports .detail').scrollTo(0, 0); window.scrollTo(0, 0)")
+    d.click(f'#filing-list [data-pack="nis2-{REPORT_INCIDENT}"]', wait=3)  # NIS2: three stages, fields, status
+    d.to(".copy", 0); d.hold(1.5)
+    scroll_detail(d, 12, pause=400)
+    d.pg.evaluate("window.scrollTo(0, 0)")
+    d.click('#filing-list [data-pack^="cra-"]', wait=3)  # CRA: early warning, notification, final, user advisory
+    scroll_detail(d, 14, pause=350)
+    d.pg.evaluate("window.scrollTo(0, 0)")
+    d.click("#daily-list [data-day]", 0, wait=3)  # daily: verdicts, what is due when
+    d.to("#pdf"); d.hold(1.5)
+    scroll_detail(d, 8, pause=400)
+
+
+STORIES = {"morning": morning, "day": day, "evening": evening, "night": night, "reports": reports}
+REPORT_INCIDENT = "INC-4505"
+START = {"reports": f"{URL}/reports.html?incident={REPORT_INCIDENT}"}
 
 
 def wait_until(hhmm: str) -> None:
@@ -188,9 +210,12 @@ def main():
         ctx.add_init_script(QUIET_VISIT)
         ctx.add_init_script(CURSOR)
         pg = ctx.new_page()
-        pg.goto(URL, timeout=60000)
-        pg.wait_for_function("document.querySelectorAll('#scene .station').length > 0", timeout=60000)
-        if pg.get_attribute("#feed-toggle", "aria-expanded") == "true":
+        pg.goto(START.get(args.phase, URL), timeout=60000)
+        if args.phase == "reports":
+            pg.wait_for_selector("#detail h3", timeout=60000)
+        else:
+            pg.wait_for_function("document.querySelectorAll('#scene .station').length > 0", timeout=60000)
+        if args.phase != "reports" and pg.get_attribute("#feed-toggle", "aria-expanded") == "true":
             pg.click("#feed-toggle")  # start with the map clear; the day story opens the list itself
         pg.wait_for_timeout(1500)
         start = time.time()

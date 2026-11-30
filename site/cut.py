@@ -13,12 +13,17 @@ from pathlib import Path
 FONT = "/System/Library/Fonts/HelveticaNeue.ttc"
 FADE = 0.5
 CARD_S = 3.0
-# (start s, end s) kept from each clip, and the caption shown over it.
+# Per clip: the spans kept (start s, end s, caption) and an optional crop (x, y, w, h) zoomed to full frame.
+REPORT_PANE = (410, 70, 1500, 844)  # the report on the reports page, about 1.3x so its text reads in a feed
 PLAN = {
-    "morning": ([(4, 17)], "Morning · 50 chargers on real OCPP, real Dutch power prices"),
-    "day": ([(1, 14)], "Day · faults injected every few minutes, the incident engine responds"),
-    "evening": ([(3, 16)], "Evening rush · queues, grid caps and the price peak"),
-    "night": ([(3, 9), (24, 33)], "Night · fleet charging, then the NIS2 and CRA filings"),
+    "morning": ([(4, 14, "Morning · 50 chargers on real OCPP, real Dutch power prices")], None),
+    "day": ([(1, 11, "Day · faults injected every few minutes, the incident engine responds")], None),
+    "evening": ([(3, 13, "Evening rush · queues, grid caps and the price peak")], None),
+    "night": ([(3, 12, "Night · fleet vans charge, the battery fills on cheap power")], None),
+    "reports": ([(2, 14, "Every incident gets a post-mortem, drafted by AI and approved by a person"),
+                 (19, 28, "NIS2: early warning, notification and final report, pre-filled from our records"),
+                 (30, 38, "CRA: the exploited vulnerability, the fix rollout and the advisory to users"),
+                 (41, 49, "A daily NIS2 and CRA report, with a PDF for the audit file")], REPORT_PANE),
 }
 TITLE = ("Truckroll", "An EV charging network that breaks on purpose")
 END = ("truckroll.siniaev.dev", "Live, open, and every bad number stays in")
@@ -57,13 +62,14 @@ def main():
         chains.append(f"{card(tmp, 'title', *TITLE)}[v0]")
         lengths.append(CARD_S)
         n = 1
-        for phase, (spans, caption) in PLAN.items():
-            cap = text_file(tmp, phase, caption)
-            for a, b in spans:
+        for phase, (spans, crop) in PLAN.items():
+            zoom = f"crop={crop[2]}:{crop[3]}:{crop[0]}:{crop[1]}," if crop else ""
+            for k, (a, b, caption) in enumerate(spans):
+                cap = text_file(tmp, f"{phase}{k}", caption)
                 inputs += ["-ss", str(a), "-t", str(b - a), "-i", str(found[phase])]
                 idx = len(inputs) // 6 - 1
                 chains.append(
-                    f"[{idx}:v]fps=30,scale=1920:1080,setpts=PTS-STARTPTS,"
+                    f"[{idx}:v]fps=30,{zoom}scale=1920:1080,setsar=1,setpts=PTS-STARTPTS,"
                     f"drawbox=x=0:y=ih-110:w=iw:h=110:color=black@0.55:t=fill,"
                     f"drawtext=fontfile={FONT}:textfile={cap}:fontcolor=white:fontsize=44:x=60:y=h-78,"
                     f"format=yuv420p[v{n}]")
