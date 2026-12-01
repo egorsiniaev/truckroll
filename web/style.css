@@ -366,6 +366,7 @@ table.chaos select { padding: 3px 6px; font-size: 11px; }
 .inc-row .steps li.detected b { color: #b91c1c; } .inc-row .steps li.response b { color: #1d4ed8; }
 .inc-row .steps li.update b { color: #a16207; } .inc-row .steps li.recovered b { color: #15803d; }
 .feed { max-height: 26%; }
+@media (min-width: 1101px) { .feed:has(.inc-row.expanded) { max-height: 52%; } }  /* room for an opened timeline */
 .feed li.inc-row { display: block; }
 .inc-row .title { max-width: 45%; }
 .inc-row small { margin-left: auto; }

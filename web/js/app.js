@@ -349,7 +349,7 @@ function renderFeed() {
       const chain = i.timeline.map((t) => `<span class="step ${t.type}">${esc(t.short ?? t.type)}</span>`).join('<span class="arrow">→</span>');
       const steps = expanded === i.id ? `<ol class="steps">${metricsLine(i)}${i.timeline.map((t) => `<li class="${t.type}" title="${esc(t.text)}">
           <time>${fmtTime(t.time)}</time><b>${STEP[t.type] ?? t.type}</b><span>${esc(t.text)}</span><em>${ACTOR[t.actor] ?? ""}</em></li>`).join("")}</ol>` : "";
-      return `<li class="inc-row ${i.severity} ${i.status} ${expanded === i.id ? "open" : ""}" data-inc="${esc(i.id)}">
+      return `<li class="inc-row ${i.severity} ${i.status} ${expanded === i.id ? "open expanded" : ""}" data-inc="${esc(i.id)}">
         <div class="line"><i class="sev"></i><time class="opened">${new Date(i.opened).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time><span class="what"><b class="title">${esc(i.title)}</b><span class="chain">${chain}</span></span><small>${incidentAge(i)}</small></div>${steps}</li>`;
     }).join("");
     list.querySelectorAll("[data-inc] > .line").forEach((line) => {
@@ -358,6 +358,9 @@ function renderFeed() {
         expanded = expanded === inc.id ? null : inc.id;
         if (inc.stations.length === 1) ctx.select({ type: "station", id: inc.stations[0] });
         else ctx.select({ type: "site", id: inc.site });
+        // The list is short (filing reminders sit above it): bring the opened timeline into view. Not smooth: the next
+        // redraw would cut a smooth scroll short.
+        if (expanded) requestAnimationFrame(() => list.querySelector(".inc-row.expanded")?.scrollIntoView({ block: "start" }));
       };
     });
   }
