@@ -2,10 +2,12 @@
 questions or changes settings. Run: python -I site/clip.py <morning|day|evening|night|reports> [--at HH:MM] [--out DIR]
 
 --at waits until that local (Amsterdam) time first, so clips for later in the day can be queued now.
-Videos are .webm files in --out (default ~/Movies/truckroll-clips), named by phase.
+Videos are 3840x2160 .mp4 files in --out (default ~/Movies/truckroll-clips), named by phase; frames stay in frames/.
 """
 
 import argparse
+import base64
+import subprocess
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -16,6 +18,7 @@ from playwright.sync_api import sync_playwright
 URL = "https://truckroll.siniaev.dev"
 TZ = ZoneInfo("Europe/Amsterdam")
 W, H = 1920, 1080
+SCALE = 2  # capture at 3840x2160 so text stays sharp after cropping and downscaling
 CLIP_S = 60
 QUIET_VISIT = "localStorage.setItem('lastVisit', new Date().toISOString())"
 # A visible cursor and a ring on every click; headless recordings have neither.
@@ -73,12 +76,20 @@ class Director:
     def hold(self, s):
         self.pg.wait_for_timeout(s * 1000)
 
+    def glide(self, target_js: str, px: float, s: float):
+        """Animated scroll of an element (or the page) by px over s seconds; headless wheel ticks jump instead."""
+        self.pg.evaluate("""([sel, px, ms]) => new Promise((done) => {
+          const el = sel ? document.querySelector(sel) : document.scrollingElement;
+          const from = el.scrollTop, t0 = performance.now();
+          const step = (t) => { const k = Math.min(1, (t - t0) / ms), e = k < .5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+            el.scrollTop = from + px * e; k < 1 ? requestAnimationFrame(step) : done(); };
+          requestAnimationFrame(step);
+        })""", [target_js, px, s * 1000])
+
     def scroll_panel(self, px, s=1.5):
         box = self.pg.locator("#panel").bounding_box()
         self.move(box["x"] + box["width"] / 2, box["y"] + box["height"] * 0.6, 0.5)
-        for _ in range(10):
-            self.pg.mouse.wheel(0, px / 10)
-            self.pg.wait_for_timeout(s * 100)
+        self.glide("#panel .tab-body:not([hidden])", px, s)
 
     def home(self):
         self.click("#zoom-home", wait=1)
@@ -155,9 +166,11 @@ def night(d: Director):
 
 def scroll_detail(d: Director, ticks, px=120, pause=300):
     d.move(1100, 650, 0.8)
-    for _ in range(ticks):
-        d.pg.mouse.wheel(0, px)
-        d.pg.wait_for_timeout(pause)
+    d.glide("", ticks * px, ticks * pause / 1000)
+
+
+def to_top(d: Director):
+    d.glide("", -d.pg.evaluate("document.scrollingElement.scrollTop"), 0.8)
 
 
 def reports(d: Director):
@@ -165,14 +178,14 @@ def reports(d: Director):
     d.hold(3)  # the incident: response times, NIS2 reportable, deadlines
     d.to("#draft"); d.hold(2)
     scroll_detail(d, 14, pause=450)  # post-mortem, then the timeline
-    d.pg.evaluate("document.querySelector('.reports .detail').scrollTo(0, 0); window.scrollTo(0, 0)")
+    to_top(d)
     d.click(f'#filing-list [data-pack="nis2-{REPORT_INCIDENT}"]', wait=3)  # NIS2: three stages, fields, status
     d.to(".copy", 0); d.hold(1.5)
     scroll_detail(d, 12, pause=400)
-    d.pg.evaluate("window.scrollTo(0, 0)")
+    to_top(d)
     d.click('#filing-list [data-pack^="cra-"]', wait=3)  # CRA: early warning, notification, final, user advisory
     scroll_detail(d, 14, pause=350)
-    d.pg.evaluate("window.scrollTo(0, 0)")
+    to_top(d)
     d.click("#daily-list [data-day]", 0, wait=3)  # daily: verdicts, what is due when
     d.to("#pdf"); d.hold(1.5)
     scroll_detail(d, 8, pause=400)
@@ -205,8 +218,7 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as p:
         browser = p.chromium.launch()
-        ctx = browser.new_context(viewport={"width": W, "height": H}, record_video_dir=str(args.out / "raw"),
-                                  record_video_size={"width": W, "height": H})
+        ctx = browser.new_context(viewport={"width": W, "height": H}, device_scale_factor=SCALE)
         ctx.add_init_script(QUIET_VISIT)
         ctx.add_init_script(CURSOR)
         pg = ctx.new_page()
@@ -218,18 +230,58 @@ def main():
         if args.phase != "reports" and pg.get_attribute("#feed-toggle", "aria-expanded") == "true":
             pg.click("#feed-toggle")  # start with the map clear; the day story opens the list itself
         pg.wait_for_timeout(1500)
+        stamp = datetime.now(TZ).strftime("%Y%m%d-%H%M")
+        rec = Screencast(pg, args.out / "frames" / f"{args.phase}-{stamp}")
         start = time.time()
         try:
             STORIES[args.phase](Director(pg))
-        finally:
             pg.wait_for_timeout(max(0, CLIP_S - (time.time() - start)) * 1000)
-            video = pg.video
-            ctx.close()
-            stamp = datetime.now(TZ).strftime("%Y%m%d-%H%M")
-            dest = args.out / f"{args.phase}-{stamp}.webm"
-            video.save_as(dest)
-            print(dest, flush=True)
-        browser.close()
+        finally:
+            rec.stop()
+            browser.close()
+        dest = rec.encode(args.out / f"{args.phase}-{stamp}.mp4")
+        print(dest, flush=True)
+
+
+class Screencast:
+    """The browser's own frames at device resolution (2x), each kept as long as it was on screen. Sharper than the
+    built-in recorder, which encodes a soft low-bitrate VP8."""
+
+    def __init__(self, pg, folder: Path):
+        self.folder = folder
+        folder.mkdir(parents=True, exist_ok=True)
+        self.frames: list[tuple[Path, float]] = []
+        self.cdp = pg.context.new_cdp_session(pg)
+        self.cdp.on("Page.screencastFrame", self._frame)
+        self.cdp.send("Page.startScreencast", {"format": "jpeg", "quality": 92, "maxWidth": W * SCALE,
+                                               "maxHeight": H * SCALE, "everyNthFrame": 1})
+
+    def _frame(self, ev):
+        path = self.folder / f"{len(self.frames):05d}.jpg"
+        path.write_bytes(base64.b64decode(ev["data"]))
+        self.frames.append((path, ev["metadata"]["timestamp"]))
+        self.cdp.send("Page.screencastFrameAck", {"sessionId": ev["sessionId"]})
+
+    def stop(self):
+        try:
+            self.cdp.send("Page.stopScreencast")
+        except Exception as exc:  # noqa: BLE001 - the page may already be closing
+            print(f"screencast stop: {exc}", flush=True)
+        self.end = time.time()
+
+    def encode(self, dest: Path) -> Path:
+        if not self.frames:
+            raise SystemExit("no frames captured")
+        lines = []
+        for (path, t), (_, t_next) in zip(self.frames, [*self.frames[1:], (None, self.frames[-1][1] + 0.04)], strict=True):
+            lines += [f"file '{path}'", f"duration {max(0.001, t_next - t):.4f}"]
+        lines.append(f"file '{self.frames[-1][0]}'")
+        listing = self.folder / "frames.txt"
+        listing.write_text("\n".join(lines) + "\n")
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(listing),
+                        "-vf", f"fps=30,scale={W * SCALE}:{H * SCALE}", "-c:v", "libx264", "-crf", "14", "-preset", "slow",
+                        "-pix_fmt", "yuv420p", str(dest)], check=True)
+        return dest
 
 
 if __name__ == "__main__":

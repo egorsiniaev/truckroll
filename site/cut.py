@@ -20,18 +20,25 @@ PLAN = {
     "day": ([(1, 11, "Day · faults injected every few minutes, the incident engine responds")], None),
     "evening": ([(3, 13, "Evening rush · queues, grid caps and the price peak")], None),
     "night": ([(3, 12, "Night · fleet vans charge, the battery fills on cheap power")], None),
-    "reports": ([(2, 14, "Every incident gets a post-mortem, drafted by AI and approved by a person"),
-                 (19, 28, "NIS2: early warning, notification and final report, pre-filled from our records"),
-                 (30, 38, "CRA: the exploited vulnerability, the fix rollout and the advisory to users"),
-                 (41, 49, "A daily NIS2 and CRA report, with a PDF for the audit file")], REPORT_PANE),
+    "reports": ([(2, 13, "Every incident gets a post-mortem, drafted by AI and approved by a person"),
+                 (16, 26, "NIS2: early warning, notification and final report, pre-filled from our records"),
+                 (29, 38, "CRA: the exploited vulnerability, the fix rollout and the advisory to users"),
+                 (40, 50, "A daily NIS2 and CRA report, with a PDF for the audit file")], REPORT_PANE),
 }
 TITLE = ("Truckroll", "An EV charging network that breaks on purpose")
 END = ("truckroll.siniaev.dev", "Live, open, and every bad number stays in")
 
 
 def newest(folder: Path, phase: str) -> Path | None:
-    clips = sorted(folder.glob(f"{phase}-*.webm"))
+    """Newest clip of a phase; the sharp .mp4 recordings win over older .webm ones from the same minute or before."""
+    clips = sorted(folder.glob(f"{phase}-*.mp4")) or sorted(folder.glob(f"{phase}-*.webm"))
     return clips[-1] if clips else None
+
+
+def width_of(path: Path) -> int:
+    out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width",
+                          "-of", "csv=p=0", str(path)], capture_output=True, text=True, check=True)
+    return int(out.stdout.strip())
 
 
 def text_file(tmp: Path, name: str, text: str) -> str:
@@ -63,13 +70,14 @@ def main():
         lengths.append(CARD_S)
         n = 1
         for phase, (spans, crop) in PLAN.items():
-            zoom = f"crop={crop[2]}:{crop[3]}:{crop[0]}:{crop[1]}," if crop else ""
+            k = width_of(found[phase]) / 1920  # crops are in page pixels; sharp clips are recorded at 2x
+            zoom = f"crop={round(crop[2] * k)}:{round(crop[3] * k)}:{round(crop[0] * k)}:{round(crop[1] * k)}," if crop else ""
             for k, (a, b, caption) in enumerate(spans):
                 cap = text_file(tmp, f"{phase}{k}", caption)
                 inputs += ["-ss", str(a), "-t", str(b - a), "-i", str(found[phase])]
                 idx = len(inputs) // 6 - 1
                 chains.append(
-                    f"[{idx}:v]fps=30,{zoom}scale=1920:1080,setsar=1,setpts=PTS-STARTPTS,"
+                    f"[{idx}:v]fps=30,{zoom}scale=1920:1080:flags=lanczos,setsar=1,setpts=PTS-STARTPTS,"
                     f"drawbox=x=0:y=ih-110:w=iw:h=110:color=black@0.55:t=fill,"
                     f"drawtext=fontfile={FONT}:textfile={cap}:fontcolor=white:fontsize=44:x=60:y=h-78,"
                     f"format=yuv420p[v{n}]")
