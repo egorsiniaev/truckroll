@@ -62,7 +62,8 @@ function regime(name, a) {
   const d = a.deadlines || {};
   return `<div class="regime ${a.applies ? "applies" : ""}"><b>${name}</b>
     <span class="rp-pill ${a.applies ? "bad" : "ok"}">${a.applies ? "reportable" : "not reportable"}</span> <span class="muted">${esc(a.why)}</span>
-    ${a.applies ? `<br>Early warning ${left(d.early_warning)}<br>Notification ${left(d.notification)}<br>Final report ${left(d.final_report)}` : ""}</div>`;
+    ${a.applies ? `<div class="dl3">${[["Early warning", d.early_warning], ["Notification", d.notification], ["Final report", d.final_report]]
+      .filter(([, iso]) => iso).map(([label, iso]) => `<div><small>${label}</small>${left(iso)}</div>`).join("")}</div>` : ""}</div>`;
 }
 
 function part(title, key, text, rep) {

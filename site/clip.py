@@ -17,6 +17,7 @@ from playwright.sync_api import sync_playwright
 
 URL = "https://truckroll.siniaev.dev"
 TZ = ZoneInfo("Europe/Amsterdam")
+LOCALE = "en-GB"
 W, H = 1920, 1080
 SCALE = 2  # capture at 3840x2160 so text stays sharp after cropping and downscaling
 CLIP_S = 60
@@ -218,7 +219,9 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as p:
         browser = p.chromium.launch()
-        ctx = browser.new_context(viewport={"width": W, "height": H}, device_scale_factor=SCALE)
+        # Dates and times as a visitor in Amsterdam sees them; headless Chromium defaults to US English.
+        ctx = browser.new_context(viewport={"width": W, "height": H}, device_scale_factor=SCALE, locale=LOCALE,
+                                  timezone_id="Europe/Amsterdam")
         ctx.add_init_script(QUIET_VISIT)
         ctx.add_init_script(CURSOR)
         pg = ctx.new_page()
