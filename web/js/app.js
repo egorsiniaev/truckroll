@@ -258,7 +258,7 @@ function renderScenario(snapshot) {
   const pct = Math.min(100, Math.round((100 * run.elapsed_s) / run.duration_s));
   const where = (run.stations?.length ? run.stations : run.sites ?? []).join(", ");
   const step = run.steps_done?.at(-1);
-  box.innerHTML = `<div class="row"><span class="label">Scenario</span><b>${run.icon ?? ""} ${esc(run.title)}</b>
+  box.innerHTML = `<div class="row"><span class="label">Scenario</span><b>${esc(run.title)}</b>
       <small>${dur(Math.round(run.elapsed_s))} of${NB}${dur(run.duration_s)}</small></div>
     <div class="bar"><i style="width:${pct}%"></i></div>
     ${where ? `<p class="muted">${esc(where)}${step ? ` · ${esc(step)}` : ""}</p>` : ""}`;
@@ -290,10 +290,10 @@ function renderQuestions() {
   const due = snapshot.filings_due ?? [];
   const filing = (f) => `<li class="question filing"><a href="/reports.html?filing=${encodeURIComponent(f.id)}">
     <b>${esc(f.regime)} ${esc(f.stage.replace(/ \(.*\)/, "").toLowerCase())} ${f.left_h < 0 ? `overdue by${NB}${Math.round(-f.left_h)}${NB}h` : `due in${NB}${f.left_h < 1 ? "<1" : Math.round(f.left_h)}${NB}h`}</b>
-    <span>${esc(f.title)}: prepare and&nbsp;file it →</span></a></li>`;
+    <span>${esc(f.title)}: prepare and&nbsp;file it</span></a></li>`;
   list.innerHTML = (pending.length || due.length ? `<li class="q-head">Waiting for you</li>` : "")
     + due.slice(0, MAX_FILING_REMINDERS).map(filing).join("")
-    + (due.length > MAX_FILING_REMINDERS ? `<li class="question filing more"><a href="/reports.html">+${due.length - MAX_FILING_REMINDERS} more filings due →</a></li>` : "")
+    + (due.length > MAX_FILING_REMINDERS ? `<li class="question filing more"><a href="/reports.html">+${due.length - MAX_FILING_REMINDERS} more filings due</a></li>` : "")
     + pending.map((d) => `<li class="question">${questionHtml(d)}</li>`).join("");
   wireDecisionButtons(list);
 }

@@ -323,7 +323,6 @@ table.chaos select { padding: 3px 6px; font-size: 11px; }
 /* Scenario list */
 .row.scen { justify-content: flex-start; }
 .row.scen .what { flex: 1; }
-.scen-icon { font-size: 20px; width: 30px; text-align: center; flex: none; }
 .row.scen.is-running { background: #fff7ed; border-radius: 8px; }
 
 /* Waiting lane and demand line */

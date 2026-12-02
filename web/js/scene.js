@@ -366,7 +366,7 @@ export function updateScene(snapshot, selected) {
       r.battery.light.setAttribute("class", `batt-light ${b.mode}`);
       r.battery.text.textContent = `${Math.round(b.soc * 100)}%`;
       const verb = b.mode === "charging" ? `charging ${Math.round(b.power_w / 1000)}${NB}kW` : b.mode === "discharging" ? `supplying ${Math.round(-b.power_w / 1000)}${NB}kW` : b.mode;
-      fitText(r.label.batteryLine, r.label.w - 24, `🔋 ${Math.round(b.soc * 100)}% · ${verb} · ${b.reason}`);
+      fitText(r.label.batteryLine, r.label.w - 24, `battery ${Math.round(b.soc * 100)}% · ${verb} · ${b.reason}`);
     }
     r.queueCars.forEach((car, q) => car.g.classList.toggle("more", q === QUEUE_SLOTS - 1 && queue > QUEUE_SLOTS));
     const siteOpen = open.filter((i) => i.site === code).length;
@@ -376,7 +376,7 @@ export function updateScene(snapshot, selected) {
     const w = s.weather;
     r.label.wIcon.replaceChildren(...weatherIcon(w));
     r.label.wText.textContent = w && w.temp_c != null ? `${Math.round(w.temp_c)}°C` : "";
-    const solar = s.solar_w ? ` · ☀${NB}${(s.solar_w / 1000).toFixed(0)}${NB}kW` : "";
+    const solar = s.solar_w ? ` · solar ${(s.solar_w / 1000).toFixed(0)}${NB}kW` : "";
     r.label.wSub.textContent = w && w.gust_kmh != null ? `gusts ${Math.round(w.gust_kmh)}${NB}km/h${solar}${w.stale ? " (stale)" : ""}` : "";
     r.gridFlow.classList.toggle("down", !s.network.enabled);
     setFlow(r.gridFlow, s.network.enabled && s.power_w > 0, used);

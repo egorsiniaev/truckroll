@@ -77,7 +77,7 @@ const stat = (value, label) => `<div class="stat"><b>${value}</b><span>${label}<
 
 function rulesList(rules) {
   if (!rules?.length) return `<p class="hint">No real-world rules for&nbsp;this site.</p>`;
-  return `<ul class="rules">${rules.map((r) => `<li class="${r.active ? "active" : "muted"}">${r.active ? "● active:" : "○ standby:"} ${esc(r.text)}</li>`).join("")}</ul>`;
+  return `<ul class="rules">${rules.map((r) => `<li class="${r.active ? "active" : "muted"}">${r.active ? "active:" : "standby:"} ${esc(r.text)}</li>`).join("")}</ul>`;
 }
 
 const BASE_TARIFF = { depot: 0.32, retail: 0.49, highway: 0.69, office: 0.39 };
@@ -371,10 +371,10 @@ export function renderControls(root, snapshot, meta) {
       ${prices.refresh_error ? `<p class="meta warn">Last refresh from ENTSO-E failed (${esc(prices.refresh_error)}); showing the day-ahead prices fetched earlier.</p>` : ""}`
       : `<p class="hint">No price data${snapshot.upstream_errors?.prices ? `: ${esc(snapshot.upstream_errors.prices)}` : ""}.</p>`}
     <h4>Scenarios</h4>
-    ${run ? `<div class="running"><b>${esc(run.icon ?? "")} ${esc(run.title)}</b> <span class="muted">${Math.round(run.elapsed_s)}/${run.duration_s}${NB}s</span>
+    ${run ? `<div class="running"><b>${esc(run.title)}</b> <span class="muted">${Math.round(run.elapsed_s)}/${run.duration_s}${NB}s</span>
       <div class="bar"><i style="width:${progress.toFixed(0)}%"></i></div>
       <button class="mini danger" data-act="stop-scenario" style="margin-top:6px">Stop and&nbsp;clean up</button></div>` : ""}
-    ${(meta.scenarios || []).map((s) => `<div class="row scen ${run?.id === s.id ? "is-running" : ""}" title="${esc(s.description)}"><span class="scen-icon" aria-hidden="true">${esc(s.icon ?? "⚠️")}</span><div class="what"><b>${esc(s.title)}</b><span>${esc(s.description)}</span></div>
+    ${(meta.scenarios || []).map((s) => `<div class="row scen ${run?.id === s.id ? "is-running" : ""}" title="${esc(s.description)}"><div class="what"><b>${esc(s.title)}</b><span>${esc(s.description)}</span></div>
       <button class="mini" data-scenario="${esc(s.id)}" ${run ? "disabled" : ""}>Start</button></div>`).join("")}
     ${firmwareSection(snapshot.firmware, snapshot.area_outage)}
     <h4>Network per site</h4>
