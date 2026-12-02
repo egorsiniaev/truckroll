@@ -1,5 +1,6 @@
-"""Record a 60 s screen video of the live site with a visible cursor clicking through it. Look-only: never answers
-questions or changes settings. Run: python -I site/clip.py <morning|day|evening|night|reports> [--at HH:MM] [--out DIR]
+"""Record a 60 s screen video of the live site with a visible cursor clicking through it. Never answers questions or
+changes settings; the day story starts one scenario, the way a visitor can. Run:
+python -I site/clip.py <morning|day|evening|night|reports> [--at HH:MM] [--out DIR]
 
 --at waits until that local (Amsterdam) time first, so clips for later in the day can be queued now.
 Videos are 3840x2160 .mp4 files in --out (default ~/Movies/truckroll-clips), named by phase; frames stay in frames/.
@@ -7,8 +8,10 @@ Videos are 3840x2160 .mp4 files in --out (default ~/Movies/truckroll-clips), nam
 
 import argparse
 import base64
+import json
 import subprocess
 import time
+import urllib.request
 from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -21,6 +24,9 @@ LOCALE = "en-GB"
 W, H = 1920, 1080
 SCALE = 2  # capture at 3840x2160 so text stays sharp after cropping and downscaling
 CLIP_S = 60
+CLIP_LONGER = {"day": 105}  # the day story waits for detection, the question and its default answer
+DAY_SCENARIO = "auth-slow"  # detected in about 40 s, then asks a person with a 45 s default
+INCIDENT_WAIT_S = 90
 QUIET_VISIT = "localStorage.setItem('lastVisit', new Date().toISOString())"
 # A visible cursor and a ring on every click; headless recordings have neither.
 CURSOR = """
@@ -130,17 +136,28 @@ def morning(d: Director):
 
 
 def day(d: Director):
+    """Start a fault from the control panel, watch it get detected, open its timeline and let the default answer run."""
     d.hold(1)
-    d.click("#feed-toggle", wait=2)  # open the incident list
-    if d.click(".inc-row .line", 0, wait=6):  # one incident's timeline: detect, respond, agent, recover
-        d.click(".inc-row .line", 0, wait=1)
-    d.click("#feed-toggle", wait=1.5)
-    d.click("g.label-card", 1, wait=4)  # UTR-RETAIL: shopping hours
-    zoom_on(d, "g.label-card", 1); d.hold(2); d.home()
-    d.click('button[data-tab="controls"]', wait=2)  # control panel: scenarios, firmware rollout
-    d.scroll_panel(1500, 4); d.hold(5)
+    d.click('button[data-tab="controls"]', wait=1.5)
+    start = f'[data-scenario="{DAY_SCENARIO}"]'
+    d.pg.evaluate(f"document.querySelector('{start}').scrollIntoView({{block: 'center', behavior: 'smooth'}})")
+    d.hold(1.5)
+    d.click(start, wait=2)
     d.click('button[data-tab="details"]', wait=1)
-    d.click('[data-kpi="incidents"]', wait=4)
+    if d.pg.get_attribute("#feed-toggle", "aria-expanded") != "true":
+        d.click("#feed-toggle", wait=1.5)
+    row = '#incidents .inc-row.open:has-text("RFID auth") > .line'  # open status, not an older recovered one
+    deadline = time.time() + INCIDENT_WAIT_S
+    while not d.pg.locator(row).count() and time.time() < deadline:
+        drift(d, 3)
+    if not d.pg.locator(row).count():
+        return
+    # Filing reminders fill the short list: bring the incident into view before clicking it.
+    d.pg.locator(row).first.evaluate("el => el.scrollIntoView({block: 'nearest', behavior: 'smooth'})")
+    d.hold(1)
+    d.click(row, wait=4)  # the timeline opens and the list grows to fit it
+    d.to(".callout .question, .callout"); d.hold(5)  # the question on the map, with its countdown to the default
+    d.to(row); d.hold(30)  # the default goes ahead (free vend), then the agent's own suggestion
 
 
 def evening(d: Director):
@@ -197,6 +214,17 @@ REPORT_INCIDENT = "INC-4505"
 START = {"reports": f"{URL}/reports.html?incident={REPORT_INCIDENT}"}
 
 
+def clear_scenario() -> None:
+    """The Start buttons are disabled while any scenario runs: stop the autopilot's before recording."""
+    with urllib.request.urlopen(f"{URL}/api/state", timeout=20) as res:
+        running = json.load(res).get("scenario", {}).get("running")
+    if running:
+        req = urllib.request.Request(f"{URL}/api/scenarios/stop", data=b"{}", method="POST",
+                                     headers={"Content-Type": "application/json"})
+        urllib.request.urlopen(req, timeout=30).close()
+        time.sleep(3)
+
+
 def wait_until(hhmm: str) -> None:
     now = datetime.now(TZ)
     h, m = (int(x) for x in hhmm.split(":"))
@@ -233,12 +261,14 @@ def main():
         if args.phase != "reports" and pg.get_attribute("#feed-toggle", "aria-expanded") == "true":
             pg.click("#feed-toggle")  # start with the map clear; the day story opens the list itself
         pg.wait_for_timeout(1500)
+        if args.phase == "day":
+            clear_scenario()
         stamp = datetime.now(TZ).strftime("%Y%m%d-%H%M")
         rec = Screencast(pg, args.out / "frames" / f"{args.phase}-{stamp}")
         start = time.time()
         try:
             STORIES[args.phase](Director(pg))
-            pg.wait_for_timeout(max(0, CLIP_S - (time.time() - start)) * 1000)
+            pg.wait_for_timeout(max(0, CLIP_LONGER.get(args.phase, CLIP_S) - (time.time() - start)) * 1000)
         finally:
             rec.stop()
             browser.close()

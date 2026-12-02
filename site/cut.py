@@ -24,6 +24,7 @@ ZOOM_PER_S = 0.016  # slow push-in on report pages instead of a still, anchored 
 MUSIC_FADE_IN, MUSIC_FADE_OUT = 1.0, 2.0
 MUSIC_LUFS, MUSIC_PEAK = -14, -1.0
 REPORT_PANE = (410, 70, 1500, 844)  # the report on the reports page, about 1.3x so its text reads in a feed
+INCIDENT_BOX = (16, 70, 1280, 720)  # the incident list with an opened timeline, 1.5x
 
 
 @dataclass(frozen=True)
@@ -39,8 +40,9 @@ class Seg:
 
 PLAN = [
     Seg("morning", 4, 13, ((3.5, 9, "50 chargers on real OCPP, real power prices"),), title=True),
-    Seg("day", 2, 8, ((0, 6, "A fault starts: card checks take 35 s"),)),
-    Seg("day", 50, 58, ((0, 8, "The system detects it and asks a person"),)),
+    Seg("day", 3.5, 9.5, ((0, 6, "A fault starts: card checks take 35 s"),)),
+    Seg("day", 38, 47, ((0, 4.5, "Detected at once; the AI agent triages it"),
+                        (4.5, 9, "A person decides; no answer means the default")), INCIDENT_BOX, zoom=True),
     Seg("evening", 3, 10, ((0, 7, "Evening rush: queues, grid caps, price peak"),)),
     Seg("night", 3, 9, ((0, 6, "Night: batteries fill up on cheap power"),)),
     Seg("reports", 0.5, 5.5, ((0, 5, "AI drafts the post-mortem, a person approves"),), REPORT_PANE, zoom=True),
