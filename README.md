@@ -9,7 +9,9 @@ incident engine with people in the loop, and an AI triage agent that is scored a
 
 **Live:** [truckroll.siniaev.dev](https://truckroll.siniaev.dev) · **Write-up:** [siniaev.dev/truckroll](https://siniaev.dev/truckroll/) · **Engineering log:** [LOG.md](LOG.md)
 
-![The live map: four sites, cars queueing, incidents along the top](site/truckroll/img/app.webp)
+[![One day of Truckroll in 51 seconds: click to watch](site/truckroll/img/video-poster.webp)](https://siniaev.dev/truckroll/#video)
+
+[Watch one day in 51 seconds](https://siniaev.dev/truckroll/#video): a fault and its response, the evening rush, the night and the reports.
 
 ## What's in it
 
