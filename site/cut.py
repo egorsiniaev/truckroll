@@ -43,7 +43,7 @@ PLAN = [
     Seg("day", 3.5, 9.5, ((0, 6, "A fault starts: card checks take 35 s"),)),
     Seg("day", 38, 47, ((0, 4.5, "Detected at once; the AI agent triages it"),
                         (4.5, 9, "A person decides; no answer means the default")), INCIDENT_BOX, zoom=True),
-    Seg("evening", 3, 10, ((0, 7, "Evening rush: queues, grid caps, price peak"),)),
+    Seg("evening", 1063.6, 1070.6, ((0, 7, "Evening rush: queues, grid caps, price peak"),)),  # 1 Dec clip: only its end moves
     Seg("night", 3, 9, ((0, 6, "Night: batteries fill up on cheap power"),)),
     Seg("reports", 0.5, 5.5, ((0, 5, "AI drafts the post-mortem, a person approves"),), REPORT_PANE, zoom=True),
     Seg("reports", 14.5, 19.5, ((0, 5, "NIS2 filing pack, pre-filled from our records"),), REPORT_PANE, zoom=True),
