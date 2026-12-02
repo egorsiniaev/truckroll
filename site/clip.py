@@ -276,7 +276,9 @@ class Screencast:
         if not self.frames:
             raise SystemExit("no frames captured")
         lines = []
-        for (path, t), (_, t_next) in zip(self.frames, [*self.frames[1:], (None, self.frames[-1][1] + 0.04)], strict=True):
+        # Frames only arrive when the screen changes: hold the last one until the recording stopped.
+        last = max(self.frames[-1][1] + 0.04, getattr(self, "end", 0.0))
+        for (path, t), (_, t_next) in zip(self.frames, [*self.frames[1:], (None, last)], strict=True):
             lines += [f"file '{path}'", f"duration {max(0.001, t_next - t):.4f}"]
         lines.append(f"file '{self.frames[-1][0]}'")
         listing = self.folder / "frames.txt"

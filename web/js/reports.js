@@ -131,7 +131,7 @@ function due(iso) {
   if (!iso) return "–";
   const ms = new Date(iso).getTime() - Date.now();
   const h = Math.abs(ms) / 3.6e6;
-  const rel = h >= 48 ? `${Math.round(h / 24)}${NB}days` : `${Math.round(h)}${NB}h`;
+  const rel = h >= 48 ? `${Math.round(h / 24)}${NB}days` : h >= 1 ? `${Math.round(h)}${NB}h` : `${Math.max(1, Math.round(h * 60))}${NB}min`;
   return `<span class="deadline ${ms < 0 ? "late" : ""}">${fmt(iso)}</span><small>${ms < 0 ? `${rel} overdue` : `in ${rel}`}</small>`;
 }
 
