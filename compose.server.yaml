@@ -13,6 +13,8 @@ services:
     volumes:
       # The folder, not the file: rsync replaces files, and a single-file mount would keep the old one.
       - ./deploy:/etc/caddy/conf:ro
+      # Access log for the traffic page; the host folder is readable only by root and statsfeed.
+      - /var/log/truckroll-caddy:/var/log/caddy
       - caddy-data:/data
       - caddy-config:/config
     depends_on: [control]
