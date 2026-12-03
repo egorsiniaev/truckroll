@@ -4,16 +4,18 @@ NIS2 (Cyberbeveiligingswet): a significant incident gets an early warning (24 h)
 a final report (one month after the notification), filed once through the NCSC portal, which forwards it to the
 supervisor. CRA: an actively exploited vulnerability in our firmware gets an early warning (24 h), a notification
 (72 h) and a final report (14 days after the fix is out) through ENISA's Single Reporting Platform, plus an advisory
-for users. Fields are filled from our own records; a person approves each stage and marks it sent. Nothing is sent
-from here.
+for users. Fields are filled from our own records. Once a day the auto-filer approves and marks sent every stage due
+before its next run, except one pack (NIS2 or CRA, picked at random per day) that it keeps overdue for the demo. A
+person can still approve and mark stages by hand. Nothing really leaves Truckroll.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import random
 from collections.abc import Mapping
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from control.reports import applicability
@@ -38,6 +40,10 @@ CAUSE = {
     "backlog": "Our charging backend (CSMS) was overloaded and replied late to chargers. No sign of an attack.",
 }
 NO_MALICE = "Not suspected. Nothing so far points to unlawful or malicious acts."
+AUTO_BY = "auto-filer"
+AUTO_HORIZON_H = 26  # one day until the next run, plus slack for a late run
+AUTO_KEY = "_auto"  # run record inside the state file; pack ids never start with "_"
+PORTAL = {"nis2": "NCSC", "cra": "SRP"}
 NO_CROSS_BORDER = "No. All affected sites and customers are in the Netherlands; no service is provided in other Member States."
 
 
@@ -183,7 +189,46 @@ class Filings:
                    **self.status(pack["id"], k)} for k, t in STAGES[pack["regime"]]]
         open_ = [s for s in stages if s["status"] != "sent"]
         return {**{k: v for k, v in pack.items() if k != "stages"}, "stages": stages,
-                "next": open_[0]["key"] if open_ else None, "done": not open_}
+                "next": open_[0]["key"] if open_ else None, "done": not open_,
+                "held": pack["id"] == self.state.get(AUTO_KEY, {}).get("held")}
+
+    def ran_on(self, day: str) -> bool:
+        return self.state.get(AUTO_KEY, {}).get("day") == day
+
+    def auto_file(self, packs: list[dict], now: datetime, day: str) -> dict:
+        """File every stage due before the next daily run, except all of one pack, kept overdue."""
+        horizon = now + timedelta(hours=AUTO_HORIZON_H)
+        due = {p["id"]: [s for s in p["stages"] if s["status"] != "sent"
+                         and (not s.get("deadline") or datetime.fromisoformat(s["deadline"]) <= horizon)]
+               for p in packs}
+        held = _pick_held([p for p in packs if due[p["id"]]], due, random.Random(f"filings-{day}").choice(["nis2", "cra"]))
+        filed = []
+        for p in packs:
+            if held and p["id"] == held["id"]:
+                continue
+            for s in due[p["id"]]:
+                if s["status"] == "drafted":
+                    self.mark(p, s["key"], "approved", by=AUTO_BY)
+                ref = f"SIM-{PORTAL[p['regime']]}-{day.replace('-', '')}-{len(filed) + 1:03d}"
+                self.mark(p, s["key"], "sent", reference=ref, by=AUTO_BY)
+                filed.append({"id": p["id"], "stage": s["key"]})
+        run = {"day": day, "held": held["id"] if held else None, "regime": held["regime"] if held else None,
+               "filed": len(filed)}
+        self.state = {**self.state, AUTO_KEY: run}
+        self._save()
+        return {"filed": filed, "held": {"id": held["id"], "regime": held["regime"], "title": held["title"]}
+                if held else None}
+
+
+def _pick_held(candidates: list[dict], due: Mapping[str, list[dict]], regime: str) -> dict | None:
+    """The day's regime if it has a pack with a stage to file, else the other one; most overdue first."""
+    pool = [p for p in candidates if p["regime"] == regime] or candidates
+    never = datetime.max.replace(tzinfo=UTC)
+
+    def first_deadline(p: dict) -> datetime:
+        return min((datetime.fromisoformat(s["deadline"]) for s in due[p["id"]] if s.get("deadline")), default=never)
+
+    return min(pool, key=first_deadline, default=None)
 
 
 def due_soon(packs: list[dict], now: datetime, within_h: float = 6) -> list[dict]:

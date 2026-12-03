@@ -1,4 +1,4 @@
-// Reports: rules decide what applies, the AI drafts, a person approves. Nothing is ever sent.
+// Reports: rules decide what applies, the AI drafts, a person or the daily auto-filer approves. Nothing really leaves.
 import { esc, post, toast } from "./panel.js";
 
 const NB = " ";
@@ -214,14 +214,14 @@ function nextDue(p) {
 async function loadFilings() {
   packs = (await (await fetch("/api/filings")).json()).filings;
   filingList.innerHTML = packs.map((p) => `<li data-pack="${esc(p.id)}" class="dl-row fl-row ${current === `pack:${p.id}` ? "active" : ""}">
-    <span class="badge nis2">${p.regime.toUpperCase()}</span><b>${esc(p.title)}</b><span class="fl-next">${nextDue(p)}</span></li>`).join("")
+    <span class="badge nis2">${p.regime.toUpperCase()}</span><b>${esc(p.title)}</b>${p.held ? ' <span class="badge draft">kept overdue</span>' : ""}<span class="fl-next">${nextDue(p)}</span></li>`).join("")
     || `<li class="muted">Nothing to&nbsp;file.</li>`;
   filingList.querySelectorAll("[data-pack]").forEach((li) => { li.onclick = () => openPack(li.dataset.pack); });
 }
 
 function stageHtml(p, s) {
   const [label, cls] = STATUS[s.status] ?? [s.status, "warn"];
-  const who = s.status === "sent" ? `Marked sent ${fmt(s.sent_at)}${s.reference ? `, reference ${esc(s.reference)}` : ""}.`
+  const who = s.status === "sent" ? `Marked sent${s.sent_by === "auto-filer" ? " by the auto-filer" : ""} ${fmt(s.sent_at)}${s.reference ? `, reference ${esc(s.reference)}` : ""}.`
     : s.status === "approved" ? `Approved ${fmt(s.approved_at)}.` : "";
   const actions = s.status === "drafted" ? `<button class="mini primary" data-act="approve" data-stage="${s.key}">Approve</button>`
     : s.status === "approved" ? `<input class="fl-ref" data-ref="${s.key}" placeholder="Portal reference (optional)" maxlength="80">
@@ -242,7 +242,7 @@ async function openPack(id) {
   detail.innerHTML = `<div class="dr-head"><h3>${p.regime.toUpperCase()} filing: ${esc(p.title)}</h3>
       <button class="mini no-print" id="pdf">Download PDF</button></div>
     <p class="meta">${esc(p.reference)} · reportable because ${esc(p.why)} · file through ${esc(p.channel)}.
-      Prepared from our records; a&nbsp;person approves each stage, files it in&nbsp;the&nbsp;portal and&nbsp;marks it sent. Truckroll never sends anything.</p>
+      Prepared from our records. Every morning the&nbsp;auto-filer approves and&nbsp;marks sent what is&nbsp;due, keeping one pack overdue on&nbsp;purpose${p.held ? " (this one, today)" : ""}. Simulated: nothing reaches a&nbsp;real portal.</p>
     ${p.stages.map((s) => stageHtml(p, s)).join("")}
     <p class="meta print-only">Printed ${fmt(new Date().toISOString())} from Truckroll (simulated operator). Statuses as recorded at that moment.</p>`;
   document.getElementById("pdf").onclick = () => window.print();

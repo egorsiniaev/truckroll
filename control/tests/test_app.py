@@ -288,6 +288,20 @@ async def test_filing_api_lists_packs_and_tracks_stages(ctx):
     assert (await client.get("/api/filings/nis2-nope")).status_code == 404
 
 
+async def test_hub_auto_files_once_a_day_and_logs_the_pack_kept_overdue(ctx, monkeypatch):
+    import control.hub as hub_mod
+    _, _, hub = ctx
+    monkeypatch.setattr(hub_mod, "AUTO_FILE_AT", (0, 0))
+    inc = hub.incidents._new("site:A2-HUB", "site_outage", "critical", "A2-HUB lost contact", "A2-HUB", [])
+    inc.ttr_s = 2000
+    hub.filings.state, hub.events = {}, type(hub.events)(maxlen=hub.events.maxlen)  # the fixture poll may have run it
+    hub._auto_file_due()
+    hub._auto_file_due()
+    logged = [e["text"] for e in hub.events if e["text"].startswith("filings: auto-filed")]
+    assert logged == ["filings: auto-filed 0 stage(s); kept NIS2 A2-HUB lost contact overdue"]  # the only pack
+    assert hub.filing_packs()[0]["held"]
+
+
 async def test_failed_price_refresh_with_cached_prices_is_not_degraded(ctx):
     _, _, hub = ctx
     hub.prices = {"available": True, "now_eur_mwh": 190.0, "avg_eur_mwh": 180.0, "expensive": False, "rank": 0.5}

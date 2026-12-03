@@ -56,3 +56,44 @@ def test_reminder_for_the_next_stage_close_to_its_deadline(tmp_path):
     assert due_soon([pack], aware) == []  # 24 h left
     [due] = due_soon([pack], aware + timedelta(hours=20))
     assert due["stage"].startswith("Early warning") and due["left_h"] == 4.0
+
+
+def _packs(f):
+    return [f.decorate(nis2_pack(OUTAGE, SITES, None)), f.decorate(cra_pack(RELEASE, {"A": "1.1.2"}, {"A"}))]
+
+
+def test_daily_auto_file_sends_every_due_stage_but_keeps_one_pack_overdue(tmp_path):
+    f = Filings(tmp_path / "filings.json")
+    now = datetime.fromisoformat("2026-12-03T09:00:00+00:00")  # both packs are past their 24 h and 72 h stages
+    run = f.auto_file(_packs(f), now, "2026-12-03")
+    assert run["held"]["regime"] in ("nis2", "cra")
+    after = {p["id"]: p for p in _packs(f)}
+    held, other = after[run["held"]["id"]], next(p for i, p in after.items() if i != run["held"]["id"])
+    assert all(s["status"] == "drafted" for s in held["stages"])
+    sent = [s for s in other["stages"] if s["status"] == "sent"]
+    assert sent and all(s["sent_by"] == "auto-filer" and s["reference"] for s in sent)
+    assert not [s for s in other["stages"] if s["status"] != "sent" and s["deadline"]
+                and datetime.fromisoformat(s["deadline"]) < now]  # nothing else overdue
+    assert after[run["held"]["id"]]["held"] and not other["held"]
+    assert [d["id"] for d in due_soon(_packs(f), now) if d["left_h"] < 0] == [run["held"]["id"]]
+
+
+def test_auto_file_runs_once_a_day_and_leaves_far_deadlines_alone(tmp_path):
+    f = Filings(tmp_path / "filings.json")
+    now = datetime.fromisoformat("2026-11-28T12:00:00+00:00")  # NIS2 early warning due tomorrow, final in a month
+    f.auto_file(_packs(f), now, "2026-11-28")
+    assert f.ran_on("2026-11-28") and not f.ran_on("2026-11-29")
+    stages = {s["key"]: s["status"] for p in _packs(f) if not p["held"] for s in p["stages"]}
+    assert stages.get("final_report") == "drafted"
+    assert Filings(tmp_path / "filings.json").ran_on("2026-11-28")  # persisted
+
+
+def test_the_held_regime_is_random_per_day_and_falls_back_when_absent(tmp_path):
+    now = datetime.fromisoformat("2026-12-31T09:00:00+00:00")
+    regimes = {Filings(None).auto_file(_packs(Filings(None)), now, f"2026-12-{d:02d}")["held"]["regime"]
+               for d in range(1, 29)}
+    assert regimes == {"nis2", "cra"}
+    only_nis2 = Filings(None)
+    held = [only_nis2.auto_file([only_nis2.decorate(nis2_pack(OUTAGE, SITES, None))], now, f"2026-12-{d:02d}")["held"]
+            for d in range(1, 8)]
+    assert all(h["regime"] == "nis2" for h in held)

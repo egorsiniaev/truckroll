@@ -29,8 +29,8 @@ incident engine with people in the loop, and an AI triage agent that is scored a
 - **People in the loop:** risky steps (reset a charging car, send a technician, free vend) become questions with a
   deadline and a stated default.
 - **AI triage:** one Gemini call per incident, read-only queries when unsure, scored against a hidden ledger.
-- **Reports:** post-mortems and NIS2 / CRA notification drafts. Rules decide which regime applies; a person approves;
-  nothing is ever sent. A daily NIS2 / CRA report (no AI) covers significant incidents, a 30 min area outage at one
+- **Reports:** post-mortems and NIS2 / CRA notification drafts. Rules decide which regime applies; a daily auto-filer files what
+  is due and keeps one NIS2 or CRA pack overdue on purpose (simulated: nothing reaches a real portal). A daily NIS2 / CRA report (no AI) covers significant incidents, a 30 min area outage at one
   site each day and what it cost, and the firmware rollout: security fixes, time to patch, failed updates, rollbacks.
 - **Observability:** OpenTelemetry collector, Prometheus, Loki and a Grafana dashboard generated from code.
 

@@ -26,8 +26,8 @@ scored by [`control/src/control/eval.py`](../control/src/control/eval.py).
 - **Queries when unsure:** below 60 % confidence it may request up to 2 read-only Prometheus/LogQL queries
   (allow-listed, last 30 min, results cut to 1,500 characters), then answers again. At most 3 calls per incident.
 - **Also writes:** the "while you were away" handover (one call per 10 min at most) and, on demand, post-mortems
-  and NIS2/CRA drafts on the reports page. Rules decide which regulation applies; a person approves; nothing is
-  sent.
+  and NIS2/CRA drafts on the reports page. Rules decide which regulation applies; a daily auto-filer files what is due, keeping one
+  pack overdue; nothing reaches a real portal.
 - **Eval** (`GET /api/eval`, and on the page under service levels): per scenario run since the agent went live,
   was the root cause category right (any triage in the run, and first triage only), any false "all clear" about a
   real fault, median time from incident open to summary, tokens per triage.

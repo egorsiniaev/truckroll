@@ -46,6 +46,7 @@ PRICES_RETRY_S = 600
 SAVE_EVERY_S = 60
 FIRMWARE_EVERY_S = 10
 FILINGS_EVERY_S = 60
+AUTO_FILE_AT = (9, 0)  # local: the daily auto-filer files what is due, keeping one pack overdue
 DAILY_REPORT_AT = (23, 55)  # local: the day's NIS2/CRA report is written just before midnight
 MAX_EVENTS = 80
 
@@ -454,6 +455,7 @@ class Hub:
             self._daily_report_due()
             if self._due_now("filings", FILINGS_EVERY_S):
                 from control.filings import due_soon
+                self._auto_file_due()
                 self._filings_due = due_soon(self.filing_packs(), datetime.now(UTC))
             started = self.autopilot.tick(snap["stations"])
             if started:
@@ -513,6 +515,17 @@ class Hub:
             rep = self.daily_report(day, preliminary=False)
             self.reports.save_daily(rep)
             self.add_event("info", f"daily NIS2/CRA report for {day}: {rep['headline']}", kind="report")
+
+    def _auto_file_due(self) -> None:
+        from control.uptime import TZ
+        local = datetime.now(UTC).astimezone(TZ)
+        day = local.strftime("%Y-%m-%d")
+        if (local.hour, local.minute) < AUTO_FILE_AT or self.filings.ran_on(day):
+            return
+        run = self.filings.auto_file(self.filing_packs(), datetime.now(UTC), day)
+        held = run["held"]
+        kept = f"; kept {held['regime'].upper()} {held['title']} overdue" if held else ""
+        self.add_event("info", f"filings: auto-filed {len(run['filed'])} stage(s){kept}", kind="report")
 
     def _flex_requests(self) -> None:
         requested = self.limits.stations_for("grid-operator")
