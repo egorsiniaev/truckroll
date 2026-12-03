@@ -1,21 +1,26 @@
 // Reports: rules decide what applies, the AI drafts, a person or the daily auto-filer approves. Nothing really leaves.
 import { esc, post, toast } from "./panel.js";
+import { renderOverview } from "./reports-overview.js";
+import { NB, dayLabel, due, dur, fmt } from "./reports-util.js";
 
-const NB = " ";
 const list = document.getElementById("incident-list");
 const dailyList = document.getElementById("daily-list");
 const filingList = document.getElementById("filing-list");
 const detail = document.getElementById("detail");
 const only = document.getElementById("only-reportable");
+const onlyOpen = document.getElementById("only-open");
+const main = document.querySelector("main.reports");
+const overview = document.getElementById("overview");
 let rows = [];
 let current = null;
+let days = [];
+let auto = null;
+const counts = (id, n) => { document.getElementById(id).textContent = n ? String(n) : ""; };
 
 // Same step colours and actor names as the incidents list on the main page.
 const ACTOR = { system: "system", "auto-rule": "auto rule", operator: "operator", scenario: "scenario", agent: "AI agent", technician: "technician" };
 const time = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "–");
 const metric = (label, v, missing = "–") => `<span class="rp-metric"><span>${label}</span><b>${v == null ? missing : dur(v)}</b></span>`;
-const fmt = (iso) => (iso ? new Date(iso).toLocaleString([], { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "–");
-const dur = (s) => (s == null ? "–" : s >= 3600 ? `${(s / 3600).toFixed(1)}${NB}h` : s >= 60 ? `${Math.round(s / 60)}${NB}min` : `${s}${NB}s`);
 
 function left(iso) {
   const ms = new Date(iso).getTime() - Date.now();
@@ -27,16 +32,10 @@ function left(iso) {
 
 async function loadList() {
   rows = (await (await fetch("/api/reports")).json()).incidents;
+  counts("count-incidents", rows.filter((r) => r.status !== "recovered").length);
   renderList();
 }
 
-function dayLabel(iso) {
-  const d = new Date(iso), today = new Date();
-  const key = (x) => x.toDateString();
-  const yesterday = new Date(today); yesterday.setDate(today.getDate() - 1);
-  return key(d) === key(today) ? "Today" : key(d) === key(yesterday) ? "Yesterday"
-    : d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
-}
 
 function renderList() {
   const shown = only.checked ? rows.filter((r) => r.applicability.nis2.applies || r.applicability.cra.applies) : rows;
@@ -55,7 +54,7 @@ function renderList() {
       <span class="rp-meta">${regs}${rep}<span>${esc(r.id)}</span><span class="rp-tag">${esc(r.site)}</span>
         <span class="rp-tag">${esc(r.kind.replaceAll("_", " "))}</span>${state}</span></li>`;
   }).join("") || `<li class="muted">Nothing here.</li>`;
-  list.querySelectorAll("[data-id]").forEach((li) => { li.onclick = () => open(li.dataset.id); });
+  list.querySelectorAll("[data-id]").forEach((li) => { li.onclick = () => go(`incidents/${li.dataset.id}`); });
 }
 
 function regime(name, a) {
@@ -73,7 +72,7 @@ function part(title, key, text, rep) {
     ${ok ? `<p class="approved">Approved by ${esc(ok.by)}, ${fmt(ok.at)}. Send it yourself; Truckroll doesn’t submit.</p>` : `<button class="mini primary" data-approve="${key}">Approve draft</button>`}`;
 }
 
-async function open(id) {
+async function openIncident(id) {
   current = id;
   renderList();
   const { incident: i, applicability: a, report: rep } = await (await fetch(`/api/reports/${encodeURIComponent(id)}`)).json();
@@ -103,10 +102,10 @@ async function open(id) {
   document.getElementById("draft").onclick = async (e) => {
     e.target.textContent = "Drafting…";
     const res = await post(`/api/reports/${encodeURIComponent(id)}/draft`, {}, e.target);
-    if (res) { await loadList(); open(id); }
+    if (res) { await loadList(); openIncident(id); }
   };
   detail.querySelectorAll("[data-approve]").forEach((b) => {
-    b.onclick = async () => { if (await post(`/api/reports/${encodeURIComponent(id)}/approve/${b.dataset.approve}`, {}, b)) { await loadList(); open(id); } };
+    b.onclick = async () => { if (await post(`/api/reports/${encodeURIComponent(id)}/approve/${b.dataset.approve}`, {}, b)) { await loadList(); openIncident(id); } };
   });
 }
 
@@ -116,24 +115,21 @@ const pct = (v) => (v == null ? "–" : `${(v * 100).toFixed(1)}${NB}%`);
 const verdict = (v) => `<span class="rp-pill ${v === "reportable" ? "bad" : "ok"}">${esc(v)}</span>`;
 
 async function loadDaily() {
-  const { days } = await (await fetch("/api/daily")).json();
+  ({ days } = await (await fetch("/api/daily")).json());
+  renderDaily();
+}
+
+function renderDaily() {
   dailyList.innerHTML = days.map((d) => `<li data-day="${esc(d.day)}" class="dl-row ${current === `day:${d.day}` ? "active" : ""}">
     <b>${esc(dayLabel(`${d.day}T12:00:00`))}${d.preliminary ? " (so&nbsp;far)" : ""}</b>
     <span>${d.nis2 === "reportable" ? '<span class="badge nis2">NIS2</span>' : ""}${d.cra === "reportable" ? '<span class="badge nis2">CRA</span>' : ""}${d.nis2 !== "reportable" && d.cra !== "reportable" ? '<span class="badge ok">nothing to report</span>' : ""}</span>
     <span class="muted">${esc(d.day)}</span></li>`).join("") || `<li class="muted">No daily reports yet.</li>`;
-  dailyList.querySelectorAll("[data-day]").forEach((li) => { li.onclick = () => openDaily(li.dataset.day); });
+  dailyList.querySelectorAll("[data-day]").forEach((li) => { li.onclick = () => go(`daily/${li.dataset.day}`); });
 }
 
 const kv = (rows) => `<table class="kv">${rows.filter(Boolean).map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("")}</table>`;
 const hrs = (min) => (min >= 90 ? `${(min / 60).toFixed(1)}${NB}h` : `${Math.round(min)}${NB}min`);
 
-function due(iso) {
-  if (!iso) return "–";
-  const ms = new Date(iso).getTime() - Date.now();
-  const h = Math.abs(ms) / 3.6e6;
-  const rel = h >= 48 ? `${Math.round(h / 24)}${NB}days` : h >= 1 ? `${Math.round(h)}${NB}h` : `${Math.max(1, Math.round(h * 60))}${NB}min`;
-  return `<span class="deadline ${ms < 0 ? "late" : ""}">${fmt(iso)}</span><small>${ms < 0 ? `${rel} overdue` : `in ${rel}`}</small>`;
-}
 
 function verdictCard(name, v, line) {
   return `<div class="dr-card ${v === "reportable" ? "applies" : ""}"><span class="dr-name">${name}</span>
@@ -157,7 +153,7 @@ function nis2Html(n) {
     <h5>Area outage</h5>
     ${a ? `<p>${esc(a.site)} was without power and&nbsp;line from ${time(a.started)} to&nbsp;${a.ended ? time(a.ended) : "now"} (${Math.round(a.minutes)}${NB}min).
       Sales lost: about <b>${eur(a.loss_eur)}</b> from drivers turned away, giving up or&nbsp;cut&nbsp;off.
-      ${a.incident_id ? `Incident <a href="?incident=${encodeURIComponent(a.incident_id)}">${esc(a.incident_id)}</a>.` : ""} ${a.note ? `<span class="muted">${esc(a.note)}</span>` : ""}</p>`
+      ${a.incident_id ? `Incident <a href="#incidents/${encodeURIComponent(a.incident_id)}">${esc(a.incident_id)}</a>.` : ""} ${a.note ? `<span class="muted">${esc(a.note)}</span>` : ""}</p>`
       : `<p class="muted">No area outage on&nbsp;this&nbsp;day.</p>`}
     <h5>Impact today</h5>
     ${kv([["Incidents", `${n.incidents} (${n.significant.length} significant)`], ["Uptime", pct(n.uptime)], ["Revenue", eur(f.revenue_eur)],
@@ -183,8 +179,7 @@ function craHtml(c) {
 
 async function openDaily(day) {
   current = `day:${day}`;
-  renderList();
-  loadDaily();
+  renderDaily();
   const rep = await (await fetch(`/api/daily/${encodeURIComponent(day)}`)).json();
   document.title = `NIS2 and CRA report ${day}`;
   detail.innerHTML = `<div class="dr-head"><h3>Daily NIS2 and&nbsp;CRA report, ${esc(day)}</h3>
@@ -199,7 +194,7 @@ async function openDaily(day) {
     ${dueTable(rep.nis2, rep.cra)}
     ${nis2Html(rep.nis2)}${craHtml(rep.cra)}`;
   document.getElementById("pdf").onclick = () => window.print();
-  detail.querySelectorAll("[data-pack]").forEach((a) => { a.onclick = (e) => { e.preventDefault(); openPack(a.dataset.pack); }; });
+  detail.querySelectorAll("[data-pack]").forEach((a) => { a.onclick = (e) => { e.preventDefault(); go(`filings/${a.dataset.pack}`); }; });
 }
 
 // ---- filing packs: what NIS2 and the CRA ask for, per reportable event -------------------------
@@ -212,11 +207,19 @@ function nextDue(p) {
 }
 
 async function loadFilings() {
-  packs = (await (await fetch("/api/filings")).json()).filings;
-  filingList.innerHTML = packs.map((p) => `<li data-pack="${esc(p.id)}" class="dl-row fl-row ${current === `pack:${p.id}` ? "active" : ""}">
-    <span class="badge nis2">${p.regime.toUpperCase()}</span><b>${esc(p.title)}</b>${p.held ? ' <span class="badge draft">kept overdue</span>' : ""}<span class="fl-next">${nextDue(p)}</span></li>`).join("")
+  ({ filings: packs, auto } = await (await fetch("/api/filings")).json());
+  counts("count-filings", packs.filter(isLate).length);
+  renderFilings();
+}
+
+const isLate = (p) => p.stages.some((s) => s.status !== "sent" && s.deadline && new Date(s.deadline) < Date.now());
+
+function renderFilings() {
+  const shown = onlyOpen.checked ? packs.filter((p) => !p.done) : packs;
+  filingList.innerHTML = shown.map((p) => `<li data-pack="${esc(p.id)}" class="dl-row fl-row ${current === `pack:${p.id}` ? "active" : ""}">
+    <span class="badge nis2">${p.regime.toUpperCase()}</span><b>${esc(p.title)}</b><span class="fl-next">${p.held ? '<span class="badge draft">kept overdue</span>' : ""}${nextDue(p)}</span></li>`).join("")
     || `<li class="muted">Nothing to&nbsp;file.</li>`;
-  filingList.querySelectorAll("[data-pack]").forEach((li) => { li.onclick = () => openPack(li.dataset.pack); });
+  filingList.querySelectorAll("[data-pack]").forEach((li) => { li.onclick = () => go(`filings/${li.dataset.pack}`); });
 }
 
 function stageHtml(p, s) {
@@ -236,7 +239,7 @@ function stageHtml(p, s) {
 
 async function openPack(id) {
   current = `pack:${id}`;
-  renderList(); loadDaily(); loadFilings();
+  renderFilings();
   const p = await (await fetch(`/api/filings/${encodeURIComponent(id)}`)).json();
   document.title = `${p.regime.toUpperCase()} ${p.reference} filing`;
   detail.innerHTML = `<div class="dr-head"><h3>${p.regime.toUpperCase()} filing: ${esc(p.title)}</h3>
@@ -256,18 +259,42 @@ async function openPack(id) {
   detail.querySelectorAll("[data-act]").forEach((b) => {
     b.onclick = async () => {
       const ref = detail.querySelector(`[data-ref="${b.dataset.stage}"]`)?.value ?? "";
-      if (await post(`/api/filings/${encodeURIComponent(id)}/${b.dataset.stage}/${b.dataset.act}`, { reference: ref }, b)) openPack(id);
+      if (await post(`/api/filings/${encodeURIComponent(id)}/${b.dataset.stage}/${b.dataset.act}`, { reference: ref }, b)) { await loadFilings(); openPack(id); }
     };
   });
 }
 
+// ---- tabs: #overview, #filings[/id], #daily[/day], #incidents[/id] ---------------------------
+const HINT = { filings: "Pick a&nbsp;filing pack.", daily: "Pick a&nbsp;day.", incidents: "Pick an&nbsp;incident." };
+const OPEN = { filings: openPack, daily: openDaily, incidents: openIncident };
+const go = (path) => { location.hash = path; };
+
+function route() {
+  const [tab, ...rest] = (location.hash.slice(1) || "overview").split("/");
+  const view = tab in OPEN ? tab : "overview";
+  const id = decodeURIComponent(rest.join("/"));
+  main.dataset.view = view;
+  document.querySelectorAll(".rp-tabs [data-tab]").forEach((a) => a.classList.toggle("active", a.dataset.tab === view));
+  document.querySelectorAll(".rp-panel").forEach((el) => { el.hidden = el.dataset.tab !== view; });
+  if (view === "overview") {
+    document.title = "Truckroll · reports";
+    current = null;
+    renderOverview(overview, { packs, auto, days, rows });
+  } else if (id) {
+    OPEN[view](id).catch((e) => toast(`Failed: ${e.message}`, true));
+  } else {
+    current = null;
+    detail.innerHTML = `<p class="hint">${HINT[view]}</p>`;
+    renderList(); renderDaily(); renderFilings();
+  }
+}
+
+// Old links (main map, clips) use ?filing= and ?incident=; turn them into tabs.
+const q = new URLSearchParams(location.search);
+if (q.get("filing") || q.get("incident")) {
+  history.replaceState(null, "", `${location.pathname}#${q.get("filing") ? `filings/${q.get("filing")}` : `incidents/${q.get("incident")}`}`);
+}
 only.onchange = renderList;
-loadFilings().then(() => {
-  const first = new URLSearchParams(location.search).get("filing");
-  if (first) openPack(first);
-}).catch((e) => toast(`Failed: ${e.message}`, true));
-loadDaily().catch((e) => toast(`Failed: ${e.message}`, true));
-loadList().then(() => {
-  const first = new URLSearchParams(location.search).get("incident");
-  if (first) open(first);
-}).catch((e) => toast(`Failed: ${e.message}`, true));
+onlyOpen.onchange = renderFilings;
+addEventListener("hashchange", route);
+Promise.all([loadFilings(), loadDaily(), loadList()]).then(route).catch((e) => toast(`Failed: ${e.message}`, true));

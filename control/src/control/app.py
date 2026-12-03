@@ -31,6 +31,9 @@ ERROR_CODES = (
     "UnderVoltage", "WeakSignal", "OtherError",
 )
 
+REPORT_LIST_NEWEST = 200
+REPORT_LIST_OLDER = 100  # reportable or reported incidents past the newest
+
 
 class OutageRequest(BaseModel):
     on: bool
@@ -153,12 +156,17 @@ def create_app(hub: Hub, web_dir: Path | None, start_poller: bool = True, guard:
     @app.get("/api/reports")
     async def reports_list():
         from control.reports import applicability
-        rows = []
-        for inc in hub.history()[:200]:
+        rows, extra = [], 0
+        for n, inc in enumerate(hub.history()):
             rep = hub.reports.get(inc["id"])
+            a = applicability(inc)
+            if n >= REPORT_LIST_NEWEST:  # older ones only when reportable or reported on
+                if extra >= REPORT_LIST_OLDER or not (rep or a["nis2"]["applies"] or a["cra"]["applies"]):
+                    continue
+                extra += 1
             rows.append({"id": inc["id"], "title": inc["title"], "kind": inc["kind"], "site": inc["site"],
                          "opened": inc["opened"], "status": inc["status"], "ttr_s": inc.get("ttr_s"),
-                         "applicability": applicability(inc), "has_report": rep is not None,
+                         "applicability": a, "has_report": rep is not None,
                          "approved": (rep or {}).get("approved", {})})
         return {"incidents": rows}
 
@@ -218,7 +226,8 @@ def create_app(hub: Hub, web_dir: Path | None, start_poller: bool = True, guard:
     async def filings_list():
         return {"filings": [{k: v for k, v in p.items() if k != "stages"}
                             | {"stages": [{k: v for k, v in s.items() if k != "fields"} for s in p["stages"]]}
-                            for p in hub.filing_packs()[:100]]}
+                            for p in hub.filing_packs()[:100]],
+                "auto": hub.filings.last_run()}
 
     @app.get("/api/filings/{pack_id}")
     async def filing_get(pack_id: str):

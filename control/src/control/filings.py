@@ -192,6 +192,9 @@ class Filings:
                 "next": open_[0]["key"] if open_ else None, "done": not open_,
                 "held": pack["id"] == self.state.get(AUTO_KEY, {}).get("held")}
 
+    def last_run(self) -> dict | None:
+        return self.state.get(AUTO_KEY)
+
     def ran_on(self, day: str) -> bool:
         return self.state.get(AUTO_KEY, {}).get("day") == day
 

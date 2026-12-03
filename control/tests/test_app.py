@@ -273,11 +273,25 @@ async def test_handover_explains_the_margin(ctx):
     assert {"sales_eur", "energy_eur", "lost_eur"} <= parts.keys()
 
 
+async def test_report_list_keeps_older_reportable_incidents_beyond_the_newest(ctx, monkeypatch):
+    client, _, hub = ctx
+    outage = {"id": "INC-0001", "title": "A2-HUB lost contact", "kind": "site_outage", "site": "A2-HUB",
+              "severity": "critical", "opened": "2026-11-28T10:00:00Z", "status": "recovered", "ttr_s": 2000,
+              "stations": [], "timeline": []}
+    noise = [{**outage, "id": f"INC-{n:04d}", "kind": "flex_request", "severity": "info", "ttr_s": 60}
+             for n in range(2, 260)]
+    monkeypatch.setattr(hub, "history", lambda: [*noise, outage])
+    ids = [r["id"] for r in (await client.get("/api/reports")).json()["incidents"]]
+    assert len(ids) == 201 and ids[-1] == "INC-0001"
+
+
 async def test_filing_api_lists_packs_and_tracks_stages(ctx):
     client, _, hub = ctx
     inc = hub.incidents._new("site:A2-HUB", "site_outage", "critical", "A2-HUB lost contact", "A2-HUB", [])
     inc.ttr_s = 2000
-    body = (await client.get("/api/filings")).json()["filings"]
+    listing = (await client.get("/api/filings")).json()
+    body = listing["filings"]
+    assert "auto" in listing
     pack_id = body[0]["id"]
     assert pack_id == f"nis2-{inc.id}" and "fields" not in body[0]["stages"][0]
     full = (await client.get(f"/api/filings/{pack_id}")).json()
