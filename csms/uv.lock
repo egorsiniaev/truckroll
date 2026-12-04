@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12"
 
 [[package]]
@@ -335,7 +335,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "fastapi", specifier = ">=0.115" },
-    { name = "ocpp", specifier = "==2.1.0" },
+    { name = "ocpp", specifier = "==2.2.0" },
     { name = "opentelemetry-exporter-otlp-proto-http", specifier = ">=1.30" },
     { name = "opentelemetry-sdk", specifier = ">=1.30" },
     { name = "uvicorn", specifier = ">=0.32" },
@@ -464,14 +464,14 @@ wheels = [
 
 [[package]]
 name = "ocpp"
-version = "2.1.0"
+version = "2.2.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "jsonschema" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/4f/01/a5fc2db31df55418cc57cfc099cad110883e31950b9e74d8238d8b251eea/ocpp-2.1.0.tar.gz", hash = "sha256:d29bfafb7161f75a78314f5cfd1b82fdf155082cd0f4de48c4dc8e5741422cf0", size = 213536, upload-time = "2025-07-16T10:04:15.464Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/60/d3/58a041c208588391201b91aa12ac7a604f98db997dc22dfaa01d7f879863/ocpp-2.2.0.tar.gz", hash = "sha256:2cee875f6ccc16fb1ae67a603866249e803eae652e3abdf9a787118126571ea1", size = 215250, upload-time = "2026-11-28T18:59:53.929Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/7e/5d/9eb35db3947f816c8edd3b99cb94911796aae8a6dbc8d0a5befdea7989f6/ocpp-2.1.0-py3-none-any.whl", hash = "sha256:0e452c14c21e2995431334ce1513d5ad8246ecb5c8fb90ed4143e2ecdd9e2845", size = 491580, upload-time = "2025-07-16T10:04:13.954Z" },
+    { url = "https://files.pythonhosted.org/packages/08/5d/d2cd4e0c91753a608b219f822bb1c104ad7a7993fd261bfb1c4bb31be374/ocpp-2.2.0-py3-none-any.whl", hash = "sha256:af7c0c0cb9f47abd1e343a92c44daa11a307f169de368cd3ec613c33968f1997", size = 493963, upload-time = "2026-11-28T18:59:54.99Z" },
 ]
 
 [[package]]
